@@ -366,14 +366,14 @@ async function addCorrection() {
 /* ---------- Coûts ---------- */
 // Coût de revient d'un produit, selon ses recettes et les prix moyens actuels
 function coutProduit(p) {
-  const pricePerG = p.filament_id ? prixMoyen(p.filament_id) : 0;
-  const matiere = Number(p.poids_g) * (1 + params.loss / 100) * pricePerG;
-  // Chaque ligne de recette : un composant (pièces) ou un filament (grammes, perte incluse)
-  const comps = nomenclature.filter(n => n.produit_id === p.id).reduce((s, n) => {
+  // Recette : filaments (grammes, perte incluse) -> matière ; composants (pièces) -> composants
+  let matiere = 0, comps = 0;
+  if (p.filament_id) matiere += Number(p.poids_g) * (1 + params.loss / 100) * prixMoyen(p.filament_id);
+  nomenclature.filter(n => n.produit_id === p.id).forEach(n => {
     const art = articles.find(x => x.id === n.article_id);
-    const perte = art && art.type === 'filament' ? (1 + params.loss / 100) : 1;
-    return s + Number(n.quantite) * perte * prixMoyen(n.article_id);
-  }, 0);
+    if (art && art.type === 'filament') matiere += Number(n.quantite) * (1 + params.loss / 100) * prixMoyen(n.article_id);
+    else comps += Number(n.quantite) * prixMoyen(n.article_id);
+  });
   const elec = Number(p.temps_h) * params.watt / 1000 * params.kwh;
   const amort = Number(p.temps_h) * params.printer / params.life;
   const main = Number(p.minutes_main) / 60 * params.labour;
