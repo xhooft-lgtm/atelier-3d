@@ -588,8 +588,8 @@ function addLigne() {
   const prix = num('v_prix');
   if (!p) return alert('Ajoute d\'abord un produit.');
   if (!(prix >= 0)) return alert('Renseigne le prix unitaire.');
-  const cout = coutProduit(p).revient;
-  lignesEnCours.push({ produit_id: p.id, nom: p.nom, qte, prix, cout });
+  const c = coutProduit(p);
+  lignesEnCours.push({ produit_id: p.id, nom: p.nom, qte, prix, cout: c.revient, main: c.main });
   $('v_prix').value = ''; $('v_qte').value = 1;
   renderLignes();
   prefillPrice();
@@ -619,7 +619,7 @@ async function saveVente() {
   }).select('id').single();
   if (v.error) return alert('Erreur vente : ' + v.error.message);
   const rows = lignesEnCours.map(l => ({ vente_id: v.data.id, produit_id: l.produit_id, quantite: l.qte,
-    prix_unitaire: l.prix, cout_revient_unitaire: l.cout }));
+    prix_unitaire: l.prix, cout_revient_unitaire: l.cout, cout_main_unitaire: l.main }));
   const lv = await sb.from('lignes_vente').insert(rows);
   if (lv.error) return alert('Erreur lignes : ' + lv.error.message);
   lignesEnCours = [];
@@ -779,13 +779,14 @@ function renderCompta() {
   }
   const y = sel.value || String(new Date().getFullYear());
   const vs = ventes.filter(v => v.date.startsWith(y) && v.statut_paiement !== 'annulé');
-  let ca = 0, cout = 0, port = 0;
+  let ca = 0, cout = 0, coutSansMain = 0, port = 0;
   const pay = {};
   vs.forEach(v => {
     const ls = lignes.filter(l => l.vente_id === v.id);
     const t = ls.reduce((s, l) => s + Number(l.prix_unitaire) * l.quantite, 0);
     const c = ls.reduce((s, l) => s + Number(l.cout_revient_unitaire) * l.quantite, 0);
-    ca += t; cout += c; port += Number(v.frais_port || 0);
+    const m = ls.reduce((s, l) => s + Number(l.cout_main_unitaire || 0) * l.quantite, 0);
+    ca += t; cout += c; coutSansMain += c - m; port += Number(v.frais_port || 0);
     const k = v.moyen_paiement || 'non renseigné';
     pay[k] = pay[k] || { n: 0, m: 0 };
     pay[k].n++; pay[k].m += t;
@@ -796,6 +797,7 @@ function renderCompta() {
     <div class="kpi">Chiffre d'affaires<b>${eur(ca)}</b></div>
     <div class="kpi">Frais de port encaissés<b>${eur(port)}</b></div>
     <div class="kpi">Coût de revient vendu<b>${eur(cout)}</b></div>
+    <div class="kpi">Coût de revient sans main-d'œuvre<b>${eur(coutSansMain)}</b></div>
     <div class="kpi">Marge brute<b>${eur(ca - cout)}</b></div>
     <div class="kpi">Achats de l'année<b>${eur(depenses)}</b></div>
     <div class="kpi">Valeur du stock (aujourd'hui)<b>${eur(stock)}</b></div>
