@@ -126,7 +126,7 @@
   <h2>Créer un produit</h2>
   <div class="grid">
     <label>Nom du produit<input id="pr_nom" placeholder="ex. Prénom Jade"></label>
-    <label>Temps d'impression (h)<input type="number" step="0.1" id="pr_temps" value="0"></label>
+    <label>Temps d'impression (HH:MM)<input type="text" id="pr_temps" value="0:00" placeholder="ex. 2:30"></label>
     <label>Main-d'œuvre (min)<input type="number" id="pr_min" value="0"></label>
   </div>
   <h3>Ajouter les filaments et composants</h3>
@@ -229,6 +229,20 @@ const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const eur = n => (Number(n) || 0).toFixed(2).replace('.', ',') + ' €';
 const setStatus = t => $('status').textContent = t;
 const num = id => parseFloat($(id).value) || 0;
+// Saisie du temps : "2:30" ou "2,5" (heures) ; stocké en heures décimales
+function parseHM(s) {
+  s = String(s || '').trim().replace(',', '.');
+  if (s.includes(':')) {
+    const [h, m] = s.split(':');
+    return (parseInt(h, 10) || 0) + (parseInt(m, 10) || 0) / 60;
+  }
+  return parseFloat(s) || 0;
+}
+// Affichage : 2.5 -> "2:30"
+function fmtHM(h) {
+  const t = Math.round((Number(h) || 0) * 60);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
 
 async function login() {
   const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
@@ -460,13 +474,13 @@ async function addProduit() {
   if (!nom) return alert('Donne un nom au produit.');
   if (!buildLignes.length) return alert('Ajoute au moins un filament ou un composant.');
   const p = await sb.from('produits').insert({
-    nom, poids_g: 0, temps_h: num('pr_temps'), minutes_main: num('pr_min'), filament_id: null
+    nom, poids_g: 0, temps_h: parseHM($('pr_temps').value), minutes_main: num('pr_min'), filament_id: null
   }).select('id').single();
   if (p.error) return alert('Erreur produit : ' + p.error.message);
   const rows = buildLignes.map(l => ({ produit_id: p.data.id, article_id: l.article_id, quantite: l.quantite }));
   const n = await sb.from('nomenclature').insert(rows);
   if (n.error) return alert('Erreur recette : ' + n.error.message);
-  $('pr_nom').value = ''; $('pr_temps').value = 0; $('pr_min').value = 0;
+  $('pr_nom').value = ''; $('pr_temps').value = '0:00'; $('pr_min').value = 0;
   buildLignes = [];
   renderBuild();
   await loadAll();
@@ -494,7 +508,7 @@ function renderProduits() {
       const art = articles.find(x => x.id === n.article_id);
       return art && art.type === 'filament' ? s + Number(n.quantite) : s;
     }, 0) + Number(p.poids_g || 0);
-    return `<tr><td>${esc(p.nom)}</td><td class="num">${Math.round(grammes)} g</td><td class="num">${p.temps_h} h</td>
+    return `<tr><td>${esc(p.nom)}</td><td class="num">${Math.round(grammes)} g</td><td class="num">${fmtHM(p.temps_h)}</td>
       <td class="num">${eur(c.comps)}</td><td class="num">${eur(c.revient)}</td><td class="num">${eur(c.conseille)}</td>
       <td class="row-actions"><button class="sec" onclick="showComposition(${p.id})">Composition</button> <button class="danger" onclick="delProduit(${p.id})">Supprimer</button></td></tr>`;
   }).join('');
@@ -533,7 +547,7 @@ function showComposition(id) {
   $('compoDetail').classList.remove('hidden');
   $('compoDetail').innerHTML = `
     <h2>Composition : ${esc(p.nom)}</h2>
-    <p class="muted">Temps d'impression : ${p.temps_h} h · Main-d'œuvre : ${p.minutes_main} min · Filament total : ${Math.round(grammes)} g</p>
+    <p class="muted">Temps d'impression : ${fmtHM(p.temps_h)} · Main-d'œuvre : ${p.minutes_main} min · Filament total : ${Math.round(grammes)} g</p>
     <div class="scroll"><table>
       <thead><tr><th>Article</th><th>Type</th><th class="num">Quantité</th><th class="num">Prix</th><th class="num">Coût</th><th></th></tr></thead>
       <tbody>${lignesHtml || '<tr><td colspan="6" class="muted">Aucune ligne dans cette recette.</td></tr>'}</tbody>
