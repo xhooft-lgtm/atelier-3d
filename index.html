@@ -153,6 +153,7 @@
     <tbody id="produitRows"></tbody>
   </table></div>
   <div class="box" id="produitDetail"></div>
+  <div class="box hidden" id="compoDetail"></div>
 </section>
 
 <section data-page="ventes">
@@ -480,13 +481,56 @@ function renderProduits() {
     }, 0) + Number(p.poids_g || 0);
     return `<tr><td>${esc(p.nom)}</td><td class="num">${Math.round(grammes)} g</td><td class="num">${p.temps_h} h</td>
       <td class="num">${eur(c.comps)}</td><td class="num">${eur(c.revient)}</td><td class="num">${eur(c.conseille)}</td>
-      <td><button class="danger" onclick="delProduit(${p.id})">Supprimer</button></td></tr>`;
+      <td class="row-actions"><button class="sec" onclick="showComposition(${p.id})">Composition</button> <button class="danger" onclick="delProduit(${p.id})">Supprimer</button></td></tr>`;
   }).join('');
   const detail = produits.map(p => {
     const c = coutProduit(p);
     return `<b>${esc(p.nom)}</b> : matière ${eur(c.matiere)} · composants ${eur(c.comps)} · électricité ${eur(c.elec)} · amortissement ${eur(c.amort)} · main-d'œuvre ${eur(c.main)} · échec ${eur(c.echec)}`;
   }).join('<br>');
   $('produitDetail').innerHTML = detail;
+}
+let compoId = null;
+function showComposition(id) {
+  compoId = id;
+  const p = produits.find(x => x.id === id);
+  if (!p) return;
+  const ls = nomenclature.filter(n => n.produit_id === id);
+  const c = coutProduit(p);
+  const grammes = ls.reduce((s, n) => {
+    const art = articles.find(x => x.id === n.article_id);
+    return art && art.type === 'filament' ? s + Number(n.quantite) : s;
+  }, 0);
+  const lignesHtml = ls.map(n => {
+    const art = articles.find(x => x.id === n.article_id);
+    if (!art) return '';
+    const estFil = art.type === 'filament';
+    const perte = estFil ? (1 + params.loss / 100) : 1;
+    const coutL = Number(n.quantite) * perte * prixMoyen(art.id);
+    return `<tr>
+      <td>${esc(art.nom)}${art.couleur ? ' (' + esc(art.couleur) + ')' : ''}</td>
+      <td>${estFil ? 'Filament' : 'Composant'}</td>
+      <td class="num">${n.quantite} ${estFil ? 'g' : 'pièce(s)'}</td>
+      <td class="num">${eur(prixMoyen(art.id) * (estFil ? 1000 : 1))}${estFil ? ' / kg' : ' / pièce'}</td>
+      <td class="num">${eur(coutL)}</td>
+      <td><button class="danger" onclick="delLigneRecette(${id}, ${art.id})">Retirer</button></td>
+    </tr>`;
+  }).join('');
+  $('compoDetail').classList.remove('hidden');
+  $('compoDetail').innerHTML = `
+    <h2>Composition : ${esc(p.nom)}</h2>
+    <p class="muted">Temps d'impression : ${p.temps_h} h · Main-d'œuvre : ${p.minutes_main} min · Filament total : ${Math.round(grammes)} g</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Article</th><th>Type</th><th class="num">Quantité</th><th class="num">Prix</th><th class="num">Coût</th><th></th></tr></thead>
+      <tbody>${lignesHtml || '<tr><td colspan="6" class="muted">Aucune ligne dans cette recette.</td></tr>'}</tbody>
+    </table></div>
+    <p class="box">Prix de revient : <b>${eur(c.revient)}</b> · Prix conseillé : <b>${eur(c.conseille)}</b></p>`;
+}
+async function delLigneRecette(produitId, articleId) {
+  if (!confirm('Retirer cette ligne de la recette ?')) return;
+  const { error } = await sb.from('nomenclature').delete().eq('produit_id', produitId).eq('article_id', articleId);
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
+  showComposition(produitId);
 }
 function prefillPrice() {
   const p = produits.find(x => x.id === Number($('v_produit').value));
