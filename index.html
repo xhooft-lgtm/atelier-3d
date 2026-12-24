@@ -583,6 +583,16 @@ async function saveVente() {
   renderLignes();
   await loadAll();
 }
+async function setStatutVente(id, statut) {
+  const maj = { statut_paiement: statut };
+  // Quand la vente est payée, la date d'encaissement est fixée à aujourd'hui si elle est vide
+  const v = ventes.find(x => x.id === id);
+  if (statut === 'payé' && v && !v.date_encaissement) maj.date_encaissement = new Date().toISOString().slice(0, 10);
+  if (statut !== 'payé') maj.date_encaissement = null;
+  const { error } = await sb.from('ventes').update(maj).eq('id', id);
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
+}
 async function delVente(id) {
   if (!confirm('Supprimer cette vente ?')) return;
   const { error } = await sb.from('ventes').delete().eq('id', id);
@@ -604,7 +614,12 @@ function renderVentes() {
     return `<tr><td>${v.date}</td><td>${esc(v.client || '')}</td><td>${esc(v.statut_paiement)}</td><td>${noms}</td>
       <td class="num">${eur(total)}</td><td class="num">${eur(cout)}</td>
       <td class="num ${marge >= 0 ? 'good' : 'low'}">${eur(marge)}</td>
-      <td><button class="danger" onclick="delVente(${v.id})">Supprimer</button></td></tr>`;
+      <td class="row-actions">
+        ${v.statut_paiement !== 'payé' ? `<button onclick="setStatutVente(${v.id}, 'payé')">Marquer payé</button>` : ''}
+        ${v.statut_paiement !== 'annulé' ? `<button class="sec" onclick="setStatutVente(${v.id}, 'annulé')">Annuler</button>` : ''}
+        ${v.statut_paiement !== 'en attente' && v.statut_paiement !== 'payé' ? `<button class="sec" onclick="setStatutVente(${v.id}, 'en attente')">Remettre en attente</button>` : ''}
+        <button class="danger" onclick="delVente(${v.id})">Supprimer</button>
+      </td></tr>`;
   }).join('');
   $('venteRows').innerHTML = rows || '<tr><td colspan="8" class="muted">Aucune vente.</td></tr>';
   const marge = totalV - totalC;
