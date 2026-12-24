@@ -441,7 +441,11 @@ function renderProduits() {
   if (!produits.length) { $('produitRows').innerHTML = '<tr><td colspan="7" class="muted">Aucun produit.</td></tr>'; return; }
   $('produitRows').innerHTML = produits.map(p => {
     const c = coutProduit(p);
-    return `<tr><td>${esc(p.nom)}</td><td class="num">${p.poids_g} g</td><td class="num">${p.temps_h} h</td>
+    const grammes = nomenclature.filter(n => n.produit_id === p.id).reduce((s, n) => {
+      const art = articles.find(x => x.id === n.article_id);
+      return art && art.type === 'filament' ? s + Number(n.quantite) : s;
+    }, 0) + Number(p.poids_g || 0);
+    return `<tr><td>${esc(p.nom)}</td><td class="num">${Math.round(grammes)} g</td><td class="num">${p.temps_h} h</td>
       <td class="num">${eur(c.comps)}</td><td class="num">${eur(c.revient)}</td><td class="num">${eur(c.conseille)}</td>
       <td><button class="danger" onclick="delProduit(${p.id})">Supprimer</button></td></tr>`;
   }).join('');
