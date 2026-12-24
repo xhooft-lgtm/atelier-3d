@@ -58,9 +58,15 @@
   <p id="loginMsg" class="muted"></p>
 </section>
 
+<nav id="menu" class="hidden" style="display:flex; gap:8px; flex-wrap:wrap;">
+  <button onclick="showPage('stock')" data-btn="stock">Stock</button>
+  <button class="sec" onclick="showPage('produits')" data-btn="produits">Produits</button>
+  <button class="sec" onclick="showPage('ventes')" data-btn="ventes">Ventes</button>
+  <button class="sec" onclick="showPage('reglages')" data-btn="reglages">Réglages</button>
+</nav>
 <div id="appBox" class="hidden" style="display:grid; gap:14px;">
 
-<section>
+<section data-page="reglages">
   <h2>Paramètres de calcul</h2>
   <div class="grid">
     <label>Électricité (€/kWh)<input type="number" step="0.01" id="k_kwh"></label>
@@ -75,7 +81,7 @@
   <p><button class="sec" onclick="saveParams()">Enregistrer les paramètres</button></p>
 </section>
 
-<section>
+<section data-page="stock">
   <h2>Articles : filaments et composants</h2>
   <div class="grid">
     <label>Type<select id="a_type"><option value="filament">Filament</option><option value="composant">Composant</option></select></label>
@@ -114,7 +120,7 @@
   </table></div>
 </section>
 
-<section>
+<section data-page="produits">
   <h2>Créer un produit</h2>
   <div class="grid">
     <label>Nom du produit<input id="pr_nom" placeholder="ex. Prénom Jade"></label>
@@ -147,7 +153,7 @@
   <div class="box" id="produitDetail"></div>
 </section>
 
-<section>
+<section data-page="ventes">
   <h2>Nouvelle vente</h2>
   <div class="grid">
     <label>Date<input type="date" id="v_date"></label>
@@ -170,7 +176,7 @@
   <p><button onclick="saveVente()">Enregistrer la vente</button></p>
 </section>
 
-<section>
+<section data-page="ventes">
   <h2>Historique des ventes</h2>
   <div class="kpis" id="kpis"></div>
   <div class="scroll"><table>
@@ -214,6 +220,8 @@ async function showApp() {
   $('loginBox').classList.add('hidden');
   $('appBox').classList.remove('hidden');
   $('logoutBtn').classList.remove('hidden');
+  $('menu').classList.remove('hidden');
+  showPage('stock');
   $('who').textContent = data.session.user.email;
   $('p_date').value = new Date().toISOString().slice(0, 10);
   $('v_date').value = new Date().toISOString().slice(0, 10);
@@ -533,6 +541,12 @@ function renderVentes() {
     <div class="kpi">Coût de revient<b>${eur(totalC)}</b></div>
     <div class="kpi">Marge brute<b>${eur(marge)}</b></div>
     <div class="kpi">Nombre de ventes<b>${ventes.filter(v => v.statut_paiement !== 'annulé').length}</b></div>`;
+}
+
+function showPage(p) {
+  document.querySelectorAll('[data-page]').forEach(s => s.classList.toggle('hidden', s.dataset.page !== p));
+  document.querySelectorAll('[data-btn]').forEach(b => b.classList.toggle('sec', b.dataset.btn !== p));
+  window.scrollTo(0, 0);
 }
 
 showApp();
