@@ -3,19 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Atelier 3D : stock et prix de revient</title>
+<title>Atelier 3D : stock, produits et ventes</title>
 <style>
-  :root { --ink:#1d2330; --muted:#6b7280; --accent:#2563eb; --warn:#b45309; --line:#e5e7eb; --bg:#f6f7f9; }
+  :root { --ink:#1d2330; --muted:#6b7280; --accent:#2563eb; --warn:#b45309; --line:#e5e7eb; --bg:#f6f7f9; --ok:#15803d; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
   header { background:var(--ink); color:#fff; padding:12px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
   header h1 { font-size:17px; margin:0; }
-  main { max-width:1000px; margin:0 auto; padding:14px; display:grid; gap:14px; }
+  main { max-width:1100px; margin:0 auto; padding:14px; display:grid; gap:14px; }
   section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; }
   h2 { font-size:15px; margin:0 0 10px; }
+  h3 { font-size:13px; margin:12px 0 6px; color:var(--muted); }
   .grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
   label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:4px; }
-  input, select { padding:7px 8px; border:1px solid var(--line); border-radius:6px; font-size:14px; width:100%; }
+  input, select { padding:7px 8px; border:1px solid var(--line); border-radius:6px; font-size:14px; width:100%; background:#fff; }
   button { padding:8px 12px; border:0; border-radius:6px; background:var(--accent); color:#fff; font-size:14px; cursor:pointer; }
   button.sec { background:#e5e7eb; color:var(--ink); }
   button.danger { background:#dc2626; }
@@ -24,16 +25,21 @@
   th { color:var(--muted); font-size:12px; font-weight:600; }
   .num { text-align:right; white-space:nowrap; }
   .low { color:var(--warn); font-weight:600; }
+  .good { color:var(--ok); font-weight:600; }
   .muted { color:var(--muted); font-size:12px; }
   .hidden { display:none !important; }
   .actions { display:flex; gap:6px; flex-wrap:wrap; }
   .scroll { overflow-x:auto; }
+  .box { background:#f1f5f9; border-radius:8px; padding:10px; font-size:13px; margin-top:10px; }
   #status { font-size:13px; color:var(--muted); }
+  .kpis { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); }
+  .kpi { background:#f8fafc; border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .kpi b { display:block; font-size:18px; margin-top:4px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Atelier 3D : stock et prix de revient</h1>
+  <h1>Atelier 3D : stock, produits et ventes</h1>
   <div class="actions">
     <span id="who" class="muted" style="color:#cbd5e1"></span>
     <button class="sec hidden" id="logoutBtn" onclick="logout()">Se déconnecter</button>
@@ -42,7 +48,6 @@
 
 <main>
 
-<!-- Connexion -->
 <section id="loginBox">
   <h2>Connexion</h2>
   <div class="grid">
@@ -53,24 +58,35 @@
   <p id="loginMsg" class="muted"></p>
 </section>
 
-<!-- Contenu -->
 <div id="appBox" class="hidden" style="display:grid; gap:14px;">
 
 <section>
-  <h2>Ajouter un article (filament ou composant)</h2>
+  <h2>Paramètres de calcul</h2>
   <div class="grid">
-    <label>Type<select id="a_type"><option value="filament">Filament</option><option value="composant">Composant</option></select></label>
-    <label>Nom<input id="a_nom" placeholder="ex. SUNLU PLA noir"></label>
-    <label>Matériau (filament)<input id="a_mat" placeholder="ex. PLA"></label>
-    <label>Couleur<input id="a_couleur" placeholder="ex. noir"></label>
-    <label>Unité<select id="a_unite"><option value="g">grammes</option><option value="piece">pièces</option></select></label>
-    <label>Seuil d'alerte<input type="number" id="a_seuil" value="150"></label>
+    <label>Électricité (€/kWh)<input type="number" step="0.01" id="k_kwh"></label>
+    <label>Puissance moyenne (W)<input type="number" id="k_watt"></label>
+    <label>Prix imprimante (€)<input type="number" step="0.01" id="k_printer"></label>
+    <label>Durée de vie (h)<input type="number" id="k_life"></label>
+    <label>Main-d'œuvre (€/h)<input type="number" step="0.5" id="k_labour"></label>
+    <label>Pertes filament (%)<input type="number" id="k_loss"></label>
+    <label>Marge d'échec (%)<input type="number" id="k_fail"></label>
+    <label>Coefficient de vente<input type="number" step="0.1" id="k_coef"></label>
   </div>
-  <p><button onclick="addArticle()">Ajouter l'article</button></p>
+  <p><button class="sec" onclick="saveParams()">Enregistrer les paramètres</button></p>
 </section>
 
 <section>
-  <h2>Enregistrer un achat (entrée de stock)</h2>
+  <h2>Articles : filaments et composants</h2>
+  <div class="grid">
+    <label>Type<select id="a_type"><option value="filament">Filament</option><option value="composant">Composant</option></select></label>
+    <label>Nom<input id="a_nom" placeholder="ex. PLA MMAT"></label>
+    <label>Matériau<input id="a_mat" placeholder="ex. PLA"></label>
+    <label>Couleur<input id="a_couleur" placeholder="ex. noir"></label>
+    <label>Unité<select id="a_unite"><option value="g">grammes</option><option value="piece">pièces</option></select></label>
+    <label>Seuil d'alerte<input type="number" id="a_seuil" value="100"></label>
+  </div>
+  <p><button onclick="addArticle()">Ajouter l'article</button></p>
+  <h3>Enregistrer un achat</h3>
   <div class="grid">
     <label>Article<select id="p_article"></select></label>
     <label>Quantité (g ou pièces)<input type="number" id="p_qte" min="0" step="1"></label>
@@ -80,29 +96,76 @@
   </div>
   <p class="muted" id="p_unitPrice"></p>
   <p><button onclick="addAchat()">Enregistrer l'achat</button></p>
-</section>
-
-<section>
-  <h2>Corriger le stock</h2>
-  <p class="muted">Utilise une correction après une pesée réelle, une casse ou une perte. Une valeur négative retire du stock.</p>
+  <h3>Corriger le stock</h3>
   <div class="grid">
     <label>Article<select id="c_article"></select></label>
     <label>Variation (g ou pièces)<input type="number" id="c_qte" step="1"></label>
   </div>
   <p><button class="sec" onclick="addCorrection()">Appliquer la correction</button></p>
+  <div class="scroll"><table>
+    <thead><tr><th>Article</th><th>Type</th><th>Matériau / couleur</th><th class="num">Stock</th><th class="num">Valeur achetée</th><th class="num">Prix moyen</th></tr></thead>
+    <tbody id="stockRows"></tbody>
+  </table></div>
 </section>
 
 <section>
-  <h2>Stock actuel</h2>
+  <h2>Produits et recettes</h2>
+  <div class="grid">
+    <label>Nom du produit<input id="pr_nom" placeholder="ex. Prénom Jade"></label>
+    <label>Filament principal<select id="pr_filament"></select></label>
+    <label>Poids (g)<input type="number" step="0.1" id="pr_poids" value="0"></label>
+    <label>Temps d'impression (h)<input type="number" step="0.1" id="pr_temps" value="0"></label>
+    <label>Main-d'œuvre (min)<input type="number" id="pr_min" value="0"></label>
+  </div>
+  <p><button onclick="addProduit()">Ajouter le produit</button></p>
+  <h3>Ajouter un composant à un produit</h3>
+  <div class="grid">
+    <label>Produit<select id="n_produit"></select></label>
+    <label>Composant<select id="n_article"></select></label>
+    <label>Quantité<input type="number" step="1" id="n_qte" value="1"></label>
+  </div>
+  <p><button class="sec" onclick="addNomenclature()">Ajouter au produit</button></p>
   <div class="scroll"><table>
-    <thead><tr><th>Article</th><th>Type</th><th>Matériau / couleur</th><th class="num">Stock</th><th class="num">Valeur achetée</th><th class="num">Prix moyen / unité</th></tr></thead>
-    <tbody id="stockRows"></tbody>
+    <thead><tr><th>Produit</th><th class="num">Poids</th><th class="num">Temps</th><th class="num">Composants (€)</th><th class="num">Prix de revient</th><th class="num">Conseillé</th><th></th></tr></thead>
+    <tbody id="produitRows"></tbody>
+  </table></div>
+  <div class="box" id="produitDetail"></div>
+</section>
+
+<section>
+  <h2>Nouvelle vente</h2>
+  <div class="grid">
+    <label>Date<input type="date" id="v_date"></label>
+    <label>Client (prénom ou surnom)<input id="v_client"></label>
+    <label>Statut<select id="v_statut"><option>en attente</option><option>payé</option><option>annulé</option></select></label>
+    <label>Frais de port (€)<input type="number" step="0.01" id="v_port" value="0"></label>
+  </div>
+  <h3>Lignes de la vente</h3>
+  <div class="grid">
+    <label>Produit<select id="v_produit" onchange="prefillPrice()"></select></label>
+    <label>Quantité<input type="number" id="v_qte" value="1" min="1"></label>
+    <label>Prix unitaire (€)<input type="number" step="0.01" id="v_prix"></label>
+  </div>
+  <p><button class="sec" onclick="addLigne()">Ajouter la ligne</button></p>
+  <div class="scroll"><table>
+    <thead><tr><th>Produit</th><th class="num">Qté</th><th class="num">Prix unitaire</th><th class="num">Coût de revient</th><th class="num">Marge</th><th></th></tr></thead>
+    <tbody id="ligneRows"></tbody>
+  </table></div>
+  <p class="box" id="venteTotaux"></p>
+  <p><button onclick="saveVente()">Enregistrer la vente</button></p>
+</section>
+
+<section>
+  <h2>Historique des ventes</h2>
+  <div class="kpis" id="kpis"></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Date</th><th>Client</th><th>Statut</th><th>Produits</th><th class="num">Total</th><th class="num">Coût</th><th class="num">Marge</th><th></th></tr></thead>
+    <tbody id="venteRows"></tbody>
   </table></div>
   <p id="status" class="muted"></p>
 </section>
 
 </div>
-
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
@@ -111,169 +174,302 @@ const SUPABASE_URL = 'https://pynoycmklhppwyxndrwj.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_hK9i1pamiA3haMWz0H85Cw_KZgAkWXq';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-let articles = [];
-let achats = [];
-let mouvements = [];
+const DEFAUT = { kwh:0.28, watt:150, printer:771.29, life:2500, labour:10, loss:5, fail:10, coef:1.5 };
+let params = { ...DEFAUT };
+let articles = [], achats = [], produits = [], nomenclature = [], ventes = [], lignes = [];
+let lignesEnCours = [];
 
-function esc(t) { return String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function eur(n) { return (n || 0).toFixed(2).replace('.', ',') + ' €'; }
-function setStatus(t) { document.getElementById('status').textContent = t; }
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur = n => (Number(n) || 0).toFixed(2).replace('.', ',') + ' €';
+const setStatus = t => $('status').textContent = t;
+const num = id => parseFloat($(id).value) || 0;
 
 async function login() {
-  const email = document.getElementById('email').value.trim();
-  const password = document.getElementById('password').value;
-  const { error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) { document.getElementById('loginMsg').textContent = 'Connexion refusée : ' + error.message; return; }
-  document.getElementById('password').value = '';
+  const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+  if (error) { $('loginMsg').textContent = 'Connexion refusée : ' + error.message; return; }
+  $('password').value = '';
   await showApp();
 }
-
-async function logout() {
-  await sb.auth.signOut();
-  location.reload();
-}
+async function logout() { await sb.auth.signOut(); location.reload(); }
 
 async function showApp() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return;
-  document.getElementById('loginBox').classList.add('hidden');
-  document.getElementById('appBox').classList.remove('hidden');
-  document.getElementById('logoutBtn').classList.remove('hidden');
-  document.getElementById('who').textContent = data.session.user.email;
-  document.getElementById('p_date').value = new Date().toISOString().slice(0, 10);
+  $('loginBox').classList.add('hidden');
+  $('appBox').classList.remove('hidden');
+  $('logoutBtn').classList.remove('hidden');
+  $('who').textContent = data.session.user.email;
+  $('p_date').value = new Date().toISOString().slice(0, 10);
+  $('v_date').value = new Date().toISOString().slice(0, 10);
   await loadAll();
 }
 
 async function loadAll() {
   setStatus('Chargement...');
-  const [a, b, m] = await Promise.all([
+  const [pa, a, b, pr, n, v, lv, m] = await Promise.all([
+    sb.from('parametres').select('*'),
     sb.from('articles').select('*').order('nom'),
     sb.from('achats').select('*'),
+    sb.from('produits').select('*').order('nom'),
+    sb.from('nomenclature').select('*'),
+    sb.from('ventes').select('*').order('date', { ascending: false }),
+    sb.from('lignes_vente').select('*'),
     sb.from('mouvements').select('*')
   ]);
-  const err = a.error || b.error || m.error;
-  if (err) { setStatus('Erreur de chargement : ' + err.message); return; }
-  articles = a.data; achats = b.data; mouvements = m.data;
-  renderArticleSelects();
-  renderStock();
+  const err = [pa, a, b, pr, n, v, lv, m].find(r => r.error);
+  if (err) { setStatus('Erreur de chargement : ' + err.error.message); return; }
+  params = { ...DEFAUT };
+  (pa.data || []).forEach(p => params[p.cle] = Number(p.valeur));
+  articles = a.data; achats = b.data; produits = pr.data; nomenclature = n.data; ventes = v.data; lignes = lv.data;
+  mouvements = m.data;
+  renderParams(); renderSelects(); renderStock(); renderProduits(); renderVentes();
   setStatus('');
 }
 
-function stockOf(articleId) {
-  return mouvements.filter(m => m.article_id === articleId).reduce((s, m) => s + Number(m.quantite), 0);
+/* ---------- Paramètres ---------- */
+function renderParams() {
+  $('k_kwh').value = params.kwh; $('k_watt').value = params.watt; $('k_printer').value = params.printer;
+  $('k_life').value = params.life; $('k_labour').value = params.labour; $('k_loss').value = params.loss;
+  $('k_fail').value = params.fail; $('k_coef').value = params.coef;
 }
-function achatsOf(articleId) {
-  return achats.filter(a => a.article_id === articleId);
+async function saveParams() {
+  const vals = { kwh:num('k_kwh'), watt:num('k_watt'), printer:num('k_printer'), life:num('k_life'),
+                 labour:num('k_labour'), loss:num('k_loss'), fail:num('k_fail'), coef:num('k_coef') };
+  const rows = Object.entries(vals).map(([cle, valeur]) => ({ cle, valeur }));
+  const { error } = await sb.from('parametres').upsert(rows, { onConflict: 'cle' });
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
 }
 
-function renderArticleSelects() {
-  const opts = articles.map(a => `<option value="${a.id}">${esc(a.nom)}${a.couleur ? ' (' + esc(a.couleur) + ')' : ''}</option>`).join('');
-  const empty = '<option value="">Crée d\'abord un article</option>';
-  document.getElementById('p_article').innerHTML = opts || empty;
-  document.getElementById('c_article').innerHTML = opts || empty;
+/* ---------- Stock ---------- */
+function stockOf(id) { return achats.length ? stockMvt(id) : 0; }
+function stockMvt(id) { return mouvements.filter(m => m.article_id === id).reduce((s, m) => s + Number(m.quantite), 0); }
+let mouvements = [];
+function prixMoyen(id) {
+  const lot = achats.filter(a => a.article_id === id);
+  const q = lot.reduce((s, x) => s + Number(x.quantite), 0);
+  const p = lot.reduce((s, x) => s + Number(x.prix_total), 0);
+  return q > 0 ? p / q : 0;
+}
+function renderSelects() {
+  const fil = articles.filter(a => a.type === 'filament');
+  const comp = articles.filter(a => a.type === 'composant');
+  const tous = articles.map(a => `<option value="${a.id}">${esc(a.nom)}${a.couleur ? ' (' + esc(a.couleur) + ')' : ''}</option>`).join('');
+  const vide = '<option value="">Crée d\'abord un article</option>';
+  $('p_article').innerHTML = tous || vide;
+  $('c_article').innerHTML = tous || vide;
+  $('pr_filament').innerHTML = fil.map(a => `<option value="${a.id}">${esc(a.nom)}</option>`).join('') || vide;
+  $('n_article').innerHTML = comp.map(a => `<option value="${a.id}">${esc(a.nom)}</option>`).join('') || '<option value="">Ajoute d\'abord un composant</option>';
+  $('n_produit').innerHTML = produits.map(p => `<option value="${p.id}">${esc(p.nom)}</option>`).join('') || '<option value="">Ajoute d\'abord un produit</option>';
+  $('v_produit').innerHTML = produits.map(p => `<option value="${p.id}">${esc(p.nom)}</option>`).join('') || '<option value="">Ajoute d\'abord un produit</option>';
   updateUnitPrice();
+  prefillPrice();
 }
-
 function renderStock() {
-  if (!articles.length) {
-    document.getElementById('stockRows').innerHTML = '<tr><td colspan="6" class="muted">Aucun article. Ajoute ton premier filament ci-dessus.</td></tr>';
-    return;
-  }
-  const rows = articles.map(a => {
-    const stock = stockOf(a.id);
-    const lot = achatsOf(a.id);
-    const totalQte = lot.reduce((s, x) => s + Number(x.quantite), 0);
-    const totalPrix = lot.reduce((s, x) => s + Number(x.prix_total), 0);
-    const pu = totalQte > 0 ? totalPrix / totalQte : 0;
+  if (!articles.length) { $('stockRows').innerHTML = '<tr><td colspan="6" class="muted">Aucun article.</td></tr>'; return; }
+  $('stockRows').innerHTML = articles.map(a => {
+    const st = stockMvt(a.id);
+    const lot = achats.filter(x => x.article_id === a.id);
+    const val = lot.reduce((s, x) => s + Number(x.prix_total), 0);
+    const pm = prixMoyen(a.id);
     const unite = a.unite === 'g' ? 'g' : 'pcs';
-    const isLow = stock <= Number(a.seuil_alerte || 0);
-    return `<tr>
-      <td>${esc(a.nom)}</td>
-      <td>${esc(a.type)}</td>
-      <td>${esc(a.materiau || '')} ${esc(a.couleur || '')}</td>
-      <td class="num ${isLow ? 'low' : ''}">${Math.round(stock)} ${unite}</td>
-      <td class="num">${eur(totalPrix)}</td>
-      <td class="num">${a.unite === 'g' ? eur(pu * 1000) + ' / kg' : eur(pu) + ' / pièce'}</td>
-    </tr>`;
+    const low = st <= Number(a.seuil_alerte || 0);
+    return `<tr><td>${esc(a.nom)}</td><td>${esc(a.type)}</td><td>${esc(a.materiau || '')} ${esc(a.couleur || '')}</td>
+      <td class="num ${low ? 'low' : ''}">${Math.round(st)} ${unite}</td><td class="num">${eur(val)}</td>
+      <td class="num">${a.unite === 'g' ? eur(pm * 1000) + ' / kg' : eur(pm) + ' / pièce'}</td></tr>`;
   }).join('');
-  document.getElementById('stockRows').innerHTML = rows;
 }
-
 function updateUnitPrice() {
-  const qte = parseFloat(document.getElementById('p_qte').value) || 0;
-  const prix = parseFloat(document.getElementById('p_prix').value) || 0;
-  const el = document.getElementById('p_unitPrice');
-  if (qte > 0 && prix > 0) el.textContent = 'Prix unitaire : ' + (prix / qte).toFixed(4).replace('.', ',') + ' € par unité';
-  else el.textContent = '';
+  const q = num('p_qte'), p = num('p_prix');
+  $('p_unitPrice').textContent = (q > 0 && p > 0) ? 'Prix unitaire : ' + (p / q).toFixed(4).replace('.', ',') + ' € par unité' : '';
 }
-['p_qte','p_prix'].forEach(id => document.getElementById(id).addEventListener('input', updateUnitPrice));
+['p_qte','p_prix'].forEach(id => $(id).addEventListener('input', updateUnitPrice));
 
 async function addArticle() {
-  const nom = document.getElementById('a_nom').value.trim();
+  const nom = $('a_nom').value.trim();
   if (!nom) return alert('Donne un nom à l\'article.');
-  const row = {
-    type: document.getElementById('a_type').value,
-    nom,
-    materiau: document.getElementById('a_mat').value.trim() || null,
-    couleur: document.getElementById('a_couleur').value.trim() || null,
-    unite: document.getElementById('a_unite').value,
-    seuil_alerte: parseFloat(document.getElementById('a_seuil').value) || 0
-  };
-  const { error } = await sb.from('articles').insert(row);
+  const { error } = await sb.from('articles').insert({
+    type: $('a_type').value, nom,
+    materiau: $('a_mat').value.trim() || null, couleur: $('a_couleur').value.trim() || null,
+    unite: $('a_unite').value, seuil_alerte: num('a_seuil')
+  });
   if (error) return alert('Erreur : ' + error.message);
-  document.getElementById('a_nom').value = '';
-  document.getElementById('a_mat').value = '';
-  document.getElementById('a_couleur').value = '';
+  $('a_nom').value = ''; $('a_mat').value = ''; $('a_couleur').value = '';
   await loadAll();
 }
-
 async function addAchat() {
-  const articleId = document.getElementById('p_article').value;
-  const qte = parseFloat(document.getElementById('p_qte').value);
-  const prix = parseFloat(document.getElementById('p_prix').value);
-  if (!articleId) return alert('Crée d\'abord un article dans la section ci-dessus.');
+  const articleId = $('p_article').value;
+  const qte = num('p_qte'), prix = num('p_prix');
+  if (!articleId) return alert('Crée d\'abord un article.');
   if (!(qte > 0)) return alert('Renseigne la quantité reçue (supérieure à 0).');
   if (!(prix > 0)) return alert('Renseigne le prix total payé. Il doit être supérieur à 0 €.');
-  const fourn = document.getElementById('p_fourn').value.trim();
   let fournisseurId = null;
-  if (fourn) {
-    const existing = await sb.from('fournisseurs').select('id').eq('nom', fourn).maybeSingle();
-    if (existing.data) fournisseurId = existing.data.id;
+  const f = $('p_fourn').value.trim();
+  if (f) {
+    const ex = await sb.from('fournisseurs').select('id').eq('nom', f).maybeSingle();
+    if (ex.data) fournisseurId = ex.data.id;
     else {
-      const created = await sb.from('fournisseurs').insert({ nom: fourn }).select('id').single();
-      if (created.error) return alert('Erreur fournisseur : ' + created.error.message);
-      fournisseurId = created.data.id;
+      const c = await sb.from('fournisseurs').insert({ nom: f }).select('id').single();
+      if (c.error) return alert('Erreur fournisseur : ' + c.error.message);
+      fournisseurId = c.data.id;
     }
   }
-  const achat = await sb.from('achats').insert({
-    article_id: Number(articleId), fournisseur_id: fournisseurId, quantite: qte,
-    prix_total: prix, date: document.getElementById('p_date').value || undefined
-  }).select('id').single();
-  if (achat.error) return alert('Erreur achat : ' + achat.error.message);
-  const mv = await sb.from('mouvements').insert({
-    article_id: Number(articleId), achat_id: achat.data.id, quantite: qte, type: 'achat'
-  });
-  if (mv.error) return alert('Erreur stock : ' + mv.error.message);
-  document.getElementById('p_qte').value = '';
-  document.getElementById('p_prix').value = '';
-  document.getElementById('p_fourn').value = '';
-  updateUnitPrice();
+  const a = await sb.from('achats').insert({ article_id: Number(articleId), fournisseur_id: fournisseurId,
+    quantite: qte, prix_total: prix, date: $('p_date').value || undefined }).select('id').single();
+  if (a.error) return alert('Erreur achat : ' + a.error.message);
+  const m = await sb.from('mouvements').insert({ article_id: Number(articleId), achat_id: a.data.id, quantite: qte, type: 'achat' });
+  if (m.error) return alert('Erreur stock : ' + m.error.message);
+  $('p_qte').value = ''; $('p_prix').value = ''; $('p_fourn').value = ''; updateUnitPrice();
+  await loadAll();
+}
+async function addCorrection() {
+  const articleId = $('c_article').value, qte = num('c_qte');
+  if (!articleId || !qte) return alert('Renseigne l\'article et la variation.');
+  const { error } = await sb.from('mouvements').insert({ article_id: Number(articleId), quantite: qte, type: 'correction' });
+  if (error) return alert('Erreur : ' + error.message);
+  $('c_qte').value = '';
   await loadAll();
 }
 
-async function addCorrection() {
-  const articleId = document.getElementById('c_article').value;
-  const qte = parseFloat(document.getElementById('c_qte').value);
-  if (!articleId || !qte) return alert('Renseigne l\'article et la variation.');
-  const { error } = await sb.from('mouvements').insert({
-    article_id: Number(articleId), quantite: qte, type: 'correction'
+/* ---------- Coûts ---------- */
+// Coût de revient d'un produit, selon ses recettes et les prix moyens actuels
+function coutProduit(p) {
+  const pricePerG = p.filament_id ? prixMoyen(p.filament_id) : 0;
+  const matiere = Number(p.poids_g) * (1 + params.loss / 100) * pricePerG;
+  const comps = nomenclature.filter(n => n.produit_id === p.id).reduce((s, n) => {
+    return s + Number(n.quantite) * prixMoyen(n.article_id);
+  }, 0);
+  const elec = Number(p.temps_h) * params.watt / 1000 * params.kwh;
+  const amort = Number(p.temps_h) * params.printer / params.life;
+  const main = Number(p.minutes_main) / 60 * params.labour;
+  const direct = matiere + comps + elec + amort + main;
+  const echec = direct * params.fail / 100;
+  const revient = direct + echec;
+  return { matiere, comps, elec, amort, main, echec, revient, conseille: revient * params.coef };
+}
+
+/* ---------- Produits ---------- */
+async function addProduit() {
+  const nom = $('pr_nom').value.trim();
+  if (!nom) return alert('Donne un nom au produit.');
+  const { error } = await sb.from('produits').insert({
+    nom, poids_g: num('pr_poids'), temps_h: num('pr_temps'), minutes_main: num('pr_min'),
+    filament_id: $('pr_filament').value ? Number($('pr_filament').value) : null
   });
   if (error) return alert('Erreur : ' + error.message);
-  document.getElementById('c_qte').value = '';
+  $('pr_nom').value = '';
   await loadAll();
 }
+async function addNomenclature() {
+  const produitId = $('n_produit').value, articleId = $('n_article').value, qte = num('n_qte');
+  if (!produitId || !articleId) return alert('Choisis un produit et un composant.');
+  const { error } = await sb.from('nomenclature').upsert({
+    produit_id: Number(produitId), article_id: Number(articleId), quantite: qte
+  }, { onConflict: 'produit_id,article_id' });
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
+}
+async function delProduit(id) {
+  if (!confirm('Supprimer ce produit ? Les ventes passées le garderont en historique.')) return;
+  const { error } = await sb.from('produits').delete().eq('id', id);
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
+}
+function renderProduits() {
+  if (!produits.length) { $('produitRows').innerHTML = '<tr><td colspan="7" class="muted">Aucun produit.</td></tr>'; return; }
+  $('produitRows').innerHTML = produits.map(p => {
+    const c = coutProduit(p);
+    return `<tr><td>${esc(p.nom)}</td><td class="num">${p.poids_g} g</td><td class="num">${p.temps_h} h</td>
+      <td class="num">${eur(c.comps)}</td><td class="num">${eur(c.revient)}</td><td class="num">${eur(c.conseille)}</td>
+      <td><button class="danger" onclick="delProduit(${p.id})">Supprimer</button></td></tr>`;
+  }).join('');
+  const detail = produits.map(p => {
+    const c = coutProduit(p);
+    return `<b>${esc(p.nom)}</b> : matière ${eur(c.matiere)} · composants ${eur(c.comps)} · électricité ${eur(c.elec)} · amortissement ${eur(c.amort)} · main-d'œuvre ${eur(c.main)} · échec ${eur(c.echec)}`;
+  }).join('<br>');
+  $('produitDetail').innerHTML = detail;
+}
+function prefillPrice() {
+  const p = produits.find(x => x.id === Number($('v_produit').value));
+  if (p && !$('v_prix').value) $('v_prix').value = coutProduit(p).conseille.toFixed(2);
+}
 
-// Affiche l'appli si déjà connecté
+/* ---------- Ventes ---------- */
+function addLigne() {
+  const p = produits.find(x => x.id === Number($('v_produit').value));
+  const qte = parseInt($('v_qte').value) || 1;
+  const prix = num('v_prix');
+  if (!p) return alert('Ajoute d\'abord un produit.');
+  if (!(prix >= 0)) return alert('Renseigne le prix unitaire.');
+  const cout = coutProduit(p).revient;
+  lignesEnCours.push({ produit_id: p.id, nom: p.nom, qte, prix, cout });
+  $('v_prix').value = ''; $('v_qte').value = 1;
+  renderLignes();
+  prefillPrice();
+}
+function delLigne(i) { lignesEnCours.splice(i, 1); renderLignes(); }
+function renderLignes() {
+  $('ligneRows').innerHTML = lignesEnCours.map((l, i) => {
+    const marge = (l.prix - l.cout) * l.qte;
+    return `<tr><td>${esc(l.nom)}</td><td class="num">${l.qte}</td><td class="num">${eur(l.prix)}</td>
+      <td class="num">${eur(l.cout)}</td><td class="num ${marge >= 0 ? 'good' : 'low'}">${eur(marge)}</td>
+      <td><button class="danger" onclick="delLigne(${i})">Retirer</button></td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="muted">Aucune ligne.</td></tr>';
+  const total = lignesEnCours.reduce((s, l) => s + l.prix * l.qte, 0);
+  const cout = lignesEnCours.reduce((s, l) => s + l.cout * l.qte, 0);
+  $('venteTotaux').innerHTML = `Total : <b>${eur(total)}</b> · Coût de revient : ${eur(cout)} · Marge : <b>${eur(total - cout)}</b>`;
+}
+async function saveVente() {
+  if (!lignesEnCours.length) return alert('Ajoute au moins une ligne.');
+  const v = await sb.from('ventes').insert({
+    date: $('v_date').value || undefined,
+    client: $('v_client').value.trim() || null,
+    statut_paiement: $('v_statut').value,
+    frais_port: num('v_port')
+  }).select('id').single();
+  if (v.error) return alert('Erreur vente : ' + v.error.message);
+  const rows = lignesEnCours.map(l => ({ vente_id: v.data.id, produit_id: l.produit_id, quantite: l.qte,
+    prix_unitaire: l.prix, cout_revient_unitaire: l.cout }));
+  const lv = await sb.from('lignes_vente').insert(rows);
+  if (lv.error) return alert('Erreur lignes : ' + lv.error.message);
+  lignesEnCours = [];
+  $('v_client').value = ''; $('v_port').value = 0;
+  renderLignes();
+  await loadAll();
+}
+async function delVente(id) {
+  if (!confirm('Supprimer cette vente ?')) return;
+  const { error } = await sb.from('ventes').delete().eq('id', id);
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
+}
+function renderVentes() {
+  let totalV = 0, totalC = 0;
+  const rows = ventes.map(v => {
+    const ls = lignes.filter(l => l.vente_id === v.id);
+    const total = ls.reduce((s, l) => s + Number(l.prix_unitaire) * l.quantite, 0);
+    const cout = ls.reduce((s, l) => s + Number(l.cout_revient_unitaire) * l.quantite, 0);
+    if (v.statut_paiement !== 'annulé') { totalV += total; totalC += cout; }
+    const noms = ls.map(l => {
+      const p = produits.find(x => x.id === l.produit_id);
+      return `${l.quantite} × ${esc(p ? p.nom : '(supprimé)')}`;
+    }).join(', ');
+    const marge = total - cout;
+    return `<tr><td>${v.date}</td><td>${esc(v.client || '')}</td><td>${esc(v.statut_paiement)}</td><td>${noms}</td>
+      <td class="num">${eur(total)}</td><td class="num">${eur(cout)}</td>
+      <td class="num ${marge >= 0 ? 'good' : 'low'}">${eur(marge)}</td>
+      <td><button class="danger" onclick="delVente(${v.id})">Supprimer</button></td></tr>`;
+  }).join('');
+  $('venteRows').innerHTML = rows || '<tr><td colspan="8" class="muted">Aucune vente.</td></tr>';
+  const marge = totalV - totalC;
+  $('kpis').innerHTML = `
+    <div class="kpi">Chiffre d'affaires<b>${eur(totalV)}</b></div>
+    <div class="kpi">Coût de revient<b>${eur(totalC)}</b></div>
+    <div class="kpi">Marge brute<b>${eur(marge)}</b></div>
+    <div class="kpi">Nombre de ventes<b>${ventes.filter(v => v.statut_paiement !== 'annulé').length}</b></div>`;
+}
+
 showApp();
 </script>
 </body>
