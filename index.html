@@ -115,15 +115,23 @@
 </section>
 
 <section>
-  <h2>Produits et recettes</h2>
+  <h2>Créer un produit</h2>
   <div class="grid">
     <label>Nom du produit<input id="pr_nom" placeholder="ex. Prénom Jade"></label>
-    <label>Filament principal<select id="pr_filament"></select></label>
-    <label>Poids (g)<input type="number" step="0.1" id="pr_poids" value="0"></label>
     <label>Temps d'impression (h)<input type="number" step="0.1" id="pr_temps" value="0"></label>
     <label>Main-d'œuvre (min)<input type="number" id="pr_min" value="0"></label>
   </div>
-  <p><button onclick="addProduit()">Ajouter le produit</button></p>
+  <h3>Ajouter les filaments et composants</h3>
+  <div class="grid">
+    <label>Filament ou composant<select id="pb_article"></select></label>
+    <label>Quantité (g pour un filament, pièces pour un composant)<input type="number" step="0.1" id="pb_qte" value="1"></label>
+  </div>
+  <p><button class="sec" onclick="addBuildLigne()">Ajouter la ligne</button></p>
+  <div class="scroll"><table>
+    <thead><tr><th>Article</th><th>Type</th><th class="num">Quantité</th><th></th></tr></thead>
+    <tbody id="buildRows"></tbody>
+  </table></div>
+  <p><button onclick="addProduit()">Enregistrer le produit</button></p>
   <h3>Ajouter à la recette d'un produit</h3>
   <p class="muted">Pour un produit multicouleur, ajoute chaque filament avec son poids en grammes (ex. 80 g de rouge, 40 g de noir). Pour un composant, indique le nombre de pièces.</p>
   <div class="grid">
@@ -267,7 +275,7 @@ function renderSelects() {
   const vide = '<option value="">Crée d\'abord un article</option>';
   $('p_article').innerHTML = tous || vide;
   $('c_article').innerHTML = tous || vide;
-  $('pr_filament').innerHTML = fil.map(a => `<option value="${a.id}">${esc(a.nom)}</option>`).join('') || vide;
+  $('pb_article').innerHTML = articles.map(a => `<option value="${a.id}">${a.type === 'filament' ? '[Filament] ' : '[Composant] '}${esc(a.nom)}${a.couleur ? ' (' + esc(a.couleur) + ')' : ''}</option>`).join('') || vide;
   $('n_article').innerHTML = articles.map(a => `<option value="${a.id}">${a.type === 'filament' ? '[Filament] ' : '[Composant] '}${esc(a.nom)}${a.couleur ? ' (' + esc(a.couleur) + ')' : ''}</option>`).join('') || '<option value="">Ajoute d\'abord un article</option>';
   $('n_produit').innerHTML = produits.map(p => `<option value="${p.id}">${esc(p.nom)}</option>`).join('') || '<option value="">Ajoute d\'abord un produit</option>';
   $('v_produit').innerHTML = produits.map(p => `<option value="${p.id}">${esc(p.nom)}</option>`).join('') || '<option value="">Ajoute d\'abord un produit</option>';
@@ -376,15 +384,42 @@ function coutProduit(p) {
 }
 
 /* ---------- Produits ---------- */
+let buildLignes = [];
+function addBuildLigne() {
+  const id = Number($('pb_article').value);
+  const art = articles.find(a => a.id === id);
+  const qte = num('pb_qte');
+  if (!art) return alert('Crée d\'abord un filament ou un composant.');
+  if (!(qte > 0)) return alert('La quantité doit être supérieure à 0.');
+  const existante = buildLignes.find(l => l.article_id === id);
+  if (existante) existante.quantite = qte; // remplace la quantité si l'article est déjà dans la liste
+  else buildLignes.push({ article_id: id, nom: art.nom, type: art.type, unite: art.unite, quantite: qte });
+  $('pb_qte').value = 1;
+  renderBuild();
+}
+function delBuildLigne(i) { buildLignes.splice(i, 1); renderBuild(); }
+function renderBuild() {
+  $('buildRows').innerHTML = buildLignes.map((l, i) => {
+    const unite = l.type === 'filament' ? 'g' : 'pièce(s)';
+    return `<tr><td>${esc(l.nom)}</td><td>${l.type === 'filament' ? 'Filament' : 'Composant'}</td>
+      <td class="num">${l.quantite} ${unite}</td>
+      <td><button class="danger" onclick="delBuildLigne(${i})">Retirer</button></td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="muted">Aucune ligne pour l\'instant.</td></tr>';
+}
 async function addProduit() {
   const nom = $('pr_nom').value.trim();
   if (!nom) return alert('Donne un nom au produit.');
-  const { error } = await sb.from('produits').insert({
-    nom, poids_g: num('pr_poids'), temps_h: num('pr_temps'), minutes_main: num('pr_min'),
-    filament_id: $('pr_filament').value ? Number($('pr_filament').value) : null
-  });
-  if (error) return alert('Erreur : ' + error.message);
-  $('pr_nom').value = '';
+  if (!buildLignes.length) return alert('Ajoute au moins un filament ou un composant.');
+  const p = await sb.from('produits').insert({
+    nom, poids_g: 0, temps_h: num('pr_temps'), minutes_main: num('pr_min'), filament_id: null
+  }).select('id').single();
+  if (p.error) return alert('Erreur produit : ' + p.error.message);
+  const rows = buildLignes.map(l => ({ produit_id: p.data.id, article_id: l.article_id, quantite: l.quantite }));
+  const n = await sb.from('nomenclature').insert(rows);
+  if (n.error) return alert('Erreur recette : ' + n.error.message);
+  $('pr_nom').value = ''; $('pr_temps').value = 0; $('pr_min').value = 0;
+  buildLignes = [];
+  renderBuild();
   await loadAll();
 }
 async function addNomenclature() {
