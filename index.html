@@ -201,7 +201,7 @@
   <div class="grid">
     <label>Prénom<input id="d_nom" placeholder="ex. Jade" oninput="renderDevis()"></label>
     <label>Filament<select id="d_filament" onchange="renderDevis()"></select></label>
-    <label>Composants fixes (LED, adaptateur, support… €)<input type="number" step="0.01" id="d_comp" value="0" oninput="renderDevis()"></label>
+    <label>Composants (LED, adaptateur… €) : vide = estimation<input type="number" step="0.01" id="d_comp" placeholder="estimé" oninput="renderDevis()"></label>
     <label>Main-d'œuvre (min)<input type="number" id="d_min" value="15" oninput="renderDevis()"></label>
   </div>
   <div class="box" id="d_result"></div>
@@ -691,18 +691,25 @@ function regression(pts, key, x) {
   const b = den ? pts.reduce((s, q) => s + (q.x - mx) * (q[key] - my), 0) / den : 0;
   return Math.max(0, my + b * (x - mx));
 }
+// Coût des composants (hors filament) d'un produit, d'après sa recette
+function composantsOf(p) {
+  return nomenclature.filter(n => n.produit_id === p.id).reduce((s, n) => {
+    const a = articles.find(x => x.id === n.article_id);
+    return a && a.type !== 'filament' ? s + Number(n.quantite) * prixMoyen(a.id) : s;
+  }, 0);
+}
 function estimer(nLettres) {
   const pts = produits.filter(p => p.nb_lettres > 0)
-    .map(p => ({ x: Number(p.nb_lettres), g: gramsOf(p), h: Number(p.temps_h) }))
+    .map(p => ({ x: Number(p.nb_lettres), g: gramsOf(p), h: Number(p.temps_h), c: composantsOf(p) }))
     .filter(q => q.g > 0 && q.h > 0);
   const distincts = new Set(pts.map(q => q.x)).size;
   if (pts.length >= 2 && distincts >= 2) {
-    return { g: regression(pts, 'g', nLettres), h: regression(pts, 'h', nLettres), base: pts.length, methode: 'régression' };
+    return { g: regression(pts, 'g', nLettres), h: regression(pts, 'h', nLettres), c: regression(pts, 'c', nLettres), base: pts.length, methode: 'régression' };
   }
   if (pts.length === 1) {
-    return { g: nLettres * pts[0].g / pts[0].x, h: nLettres * pts[0].h / pts[0].x, base: 1, methode: 'proportion' };
+    return { g: nLettres * pts[0].g / pts[0].x, h: nLettres * pts[0].h / pts[0].x, c: pts[0].c, base: 1, methode: 'proportion' };
   }
-  return { g: nLettres * 41, h: nLettres * 1.6, base: 0, methode: 'valeurs par défaut' };
+  return { g: nLettres * 41, h: nLettres * 1.6, c: 0, base: 0, methode: 'valeurs par défaut' };
 }
 function renderDevis() {
   const selF = $('d_filament');
@@ -724,7 +731,9 @@ function renderDevis() {
   const elec = est.h * params.watt / 1000 * params.kwh;
   const amort = est.h * params.printer / params.life;
   const main = num('d_min') / 60 * params.labour;
-  const comp = num('d_comp');
+  // Composants : valeur saisie à la main si elle existe, sinon l'estimation
+  const saisi = $('d_comp').value.trim();
+  const comp = saisi !== '' ? parseFloat(saisi.replace(',', '.')) || 0 : est.c;
   const direct = matiere + elec + amort + main + comp;
   const echec = direct * params.fail / 100;
   const revient = direct + echec;
@@ -733,7 +742,7 @@ function renderDevis() {
   $('d_result').innerHTML = `
     <b>${esc(nom)}</b> : ${n} lettres · environ ${Math.round(est.g)} g de filament · ${fmtHM(est.h)} d'impression
     <br><span class="muted">Estimation : ${est.methode}${est.base ? ' sur ' + est.base + ' prénom(s) enregistré(s)' : ''}</span>
-    <p>Matière ${eur(matiere)} · Électricité ${eur(elec)} · Amortissement ${eur(amort)} · Main-d'œuvre ${eur(main)} · Composants fixes ${eur(comp)} · Échec ${eur(echec)}</p>
+    <p>Matière ${eur(matiere)} · Électricité ${eur(elec)} · Amortissement ${eur(amort)} · Main-d'œuvre ${eur(main)} · Composants ${eur(comp)}${saisi === '' ? ' (estimé)' : ' (saisi)'} · Échec ${eur(echec)}</p>
     <p>Prix de revient : <b>${eur(revient)}</b> · Prix conseillé : <b class="good">${eur(conseille)}</b></p>`;
 }
 async function saveDevis() {
