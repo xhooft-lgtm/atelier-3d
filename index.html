@@ -62,6 +62,7 @@
   <button onclick="showPage('stock')" data-btn="stock">Stock</button>
   <button class="sec" onclick="showPage('produits')" data-btn="produits">Produits</button>
   <button class="sec" onclick="showPage('ventes')" data-btn="ventes">Ventes</button>
+  <button class="sec" onclick="showPage('compta')" data-btn="compta">Compta</button>
   <button class="sec" onclick="showPage('reglages')" data-btn="reglages">Réglages</button>
 </nav>
 <div id="appBox" class="hidden" style="display:grid; gap:14px;">
@@ -98,6 +99,7 @@
     <label>Quantité (g ou pièces)<input type="number" id="p_qte" min="0" step="1"></label>
     <label>Prix total payé (€)<input type="number" id="p_prix" min="0" step="0.01"></label>
     <label>Fournisseur<input id="p_fourn" placeholder="ex. Amazon"></label>
+    <label>Référence facture<input id="p_ref" placeholder="ex. FA-12345"></label>
     <label>Date<input type="date" id="p_date"></label>
   </div>
   <p class="muted" id="p_unitPrice"></p>
@@ -160,6 +162,9 @@
     <label>Client (prénom ou surnom)<input id="v_client"></label>
     <label>Statut<select id="v_statut"><option>en attente</option><option>payé</option><option>annulé</option></select></label>
     <label>Frais de port (€)<input type="number" step="0.01" id="v_port" value="0"></label>
+    <label>Moyen de paiement<select id="v_moyen"><option>Virement</option><option>Espèces</option><option>Lydia / PayPal</option><option>Carte</option><option>Autre</option></select></label>
+    <label>Date d'encaissement<input type="date" id="v_encaisse"></label>
+    <label>Référence<input id="v_ref" placeholder="ex. V-2026-001"></label>
   </div>
   <h3>Lignes de la vente</h3>
   <div class="grid">
@@ -186,6 +191,24 @@
   <p id="status" class="muted"></p>
 </section>
 
+</div>
+
+<section data-page="compta">
+  <h2>Comptabilité</h2>
+  <div class="grid"><label>Année<select id="c_year" onchange="renderCompta()"></select></label></div>
+  <div class="kpis" id="c_kpis" style="margin-top:12px"></div>
+  <h3>Par moyen de paiement</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Moyen</th><th class="num">Ventes</th><th class="num">Montant</th></tr></thead>
+    <tbody id="c_paiement"></tbody>
+  </table></div>
+  <h3>Exports (CSV, s'ouvre dans Excel ou LibreOffice)</h3>
+  <div class="actions">
+    <button onclick="exportVentesCsv()">Exporter les ventes</button>
+    <button class="sec" onclick="exportAchatsCsv()">Exporter les achats</button>
+  </div>
+  <p class="muted">La valeur du stock est celle d'aujourd'hui : l'outil ne garde pas encore l'historique du stock à une date passée.</p>
+</section>
 </div>
 </main>
 
@@ -247,7 +270,7 @@ async function loadAll() {
   articles = a.data; achats = b.data; produits = pr.data; nomenclature = n.data; ventes = v.data; lignes = lv.data;
   mouvements = m.data;
   await loadFournisseurs();
-  renderParams(); renderSelects(); renderStock(); renderProduits(); renderVentes();
+  renderParams(); renderSelects(); renderStock(); renderProduits(); renderVentes(); renderCompta();
   setStatus('');
 }
 
@@ -355,7 +378,9 @@ async function addAchat() {
     }
   }
   const a = await sb.from('achats').insert({ article_id: Number(articleId), fournisseur_id: fournisseurId,
-    quantite: qte, prix_total: prix, date: $('p_date').value || undefined }).select('id').single();
+    quantite: qte, prix_total: prix, date: $('p_date').value || undefined,
+    reference: $('p_ref').value.trim() || null }).select('id').single();
+  $('p_ref').value = '';
   if (a.error) return alert('Erreur achat : ' + a.error.message);
   const m = await sb.from('mouvements').insert({ article_id: Number(articleId), achat_id: a.data.id, quantite: qte, type: 'achat' });
   if (m.error) return alert('Erreur stock : ' + m.error.message);
@@ -499,7 +524,10 @@ async function saveVente() {
     date: $('v_date').value || undefined,
     client: $('v_client').value.trim() || null,
     statut_paiement: $('v_statut').value,
-    frais_port: num('v_port')
+    frais_port: num('v_port'),
+    moyen_paiement: $('v_moyen').value,
+    date_encaissement: $('v_encaisse').value || null,
+    reference: $('v_ref').value.trim() || null
   }).select('id').single();
   if (v.error) return alert('Erreur vente : ' + v.error.message);
   const rows = lignesEnCours.map(l => ({ vente_id: v.data.id, produit_id: l.produit_id, quantite: l.qte,
@@ -541,6 +569,80 @@ function renderVentes() {
     <div class="kpi">Coût de revient<b>${eur(totalC)}</b></div>
     <div class="kpi">Marge brute<b>${eur(marge)}</b></div>
     <div class="kpi">Nombre de ventes<b>${ventes.filter(v => v.statut_paiement !== 'annulé').length}</b></div>`;
+}
+
+/* ---------- Compta ---------- */
+function renderCompta() {
+  const sel = $('c_year');
+  if (!sel.options.length) {
+    const ys = new Set([new Date().getFullYear()]);
+    ventes.forEach(v => ys.add(Number(v.date.slice(0, 4))));
+    achats.forEach(a => ys.add(Number(a.date.slice(0, 4))));
+    sel.innerHTML = [...ys].sort((a, b) => b - a).map(y => `<option>${y}</option>`).join('');
+  }
+  const y = sel.value || String(new Date().getFullYear());
+  const vs = ventes.filter(v => v.date.startsWith(y) && v.statut_paiement !== 'annulé');
+  let ca = 0, cout = 0, port = 0;
+  const pay = {};
+  vs.forEach(v => {
+    const ls = lignes.filter(l => l.vente_id === v.id);
+    const t = ls.reduce((s, l) => s + Number(l.prix_unitaire) * l.quantite, 0);
+    const c = ls.reduce((s, l) => s + Number(l.cout_revient_unitaire) * l.quantite, 0);
+    ca += t; cout += c; port += Number(v.frais_port || 0);
+    const k = v.moyen_paiement || 'non renseigné';
+    pay[k] = pay[k] || { n: 0, m: 0 };
+    pay[k].n++; pay[k].m += t;
+  });
+  const depenses = achats.filter(a => a.date.startsWith(y)).reduce((s, a) => s + Number(a.prix_total), 0);
+  const stock = articles.reduce((s, a) => s + stockMvt(a.id) * prixMoyen(a.id), 0);
+  $('c_kpis').innerHTML = `
+    <div class="kpi">Chiffre d'affaires<b>${eur(ca)}</b></div>
+    <div class="kpi">Frais de port encaissés<b>${eur(port)}</b></div>
+    <div class="kpi">Coût de revient vendu<b>${eur(cout)}</b></div>
+    <div class="kpi">Marge brute<b>${eur(ca - cout)}</b></div>
+    <div class="kpi">Achats de l'année<b>${eur(depenses)}</b></div>
+    <div class="kpi">Valeur du stock (aujourd'hui)<b>${eur(stock)}</b></div>
+    <div class="kpi">Nombre de ventes<b>${vs.length}</b></div>`;
+  $('c_paiement').innerHTML = Object.entries(pay).map(([k, v]) =>
+    `<tr><td>${esc(k)}</td><td class="num">${v.n}</td><td class="num">${eur(v.m)}</td></tr>`).join('')
+    || '<tr><td colspan="3" class="muted">Aucune vente pour cette année.</td></tr>';
+}
+function csvCell(c) {
+  if (typeof c === 'number') return c.toFixed(2).replace('.', ',');
+  return '"' + String(c ?? '').replace(/"/g, '""') + '"';
+}
+function telecharger(nom, rows) {
+  const texte = rows.map(r => r.map(csvCell).join(';')).join('\n');
+  const blob = new Blob(['\ufeff' + texte], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = nom;
+  a.click();
+}
+function exportVentesCsv() {
+  const y = $('c_year').value;
+  const rows = [['Date','Référence','Client','Statut','Moyen de paiement','Date encaissement','Produit','Quantité','Prix unitaire','Total ligne','Coût de revient unitaire','Marge ligne','Frais de port']];
+  ventes.filter(v => v.date.startsWith(y)).forEach(v => {
+    lignes.filter(l => l.vente_id === v.id).forEach((l, i) => {
+      const p = produits.find(x => x.id === l.produit_id);
+      const tot = Number(l.prix_unitaire) * l.quantite;
+      const coutL = Number(l.cout_revient_unitaire) * l.quantite;
+      rows.push([v.date, v.reference || '', v.client || '', v.statut_paiement, v.moyen_paiement || '',
+        v.date_encaissement || '', p ? p.nom : '', l.quantite, Number(l.prix_unitaire), tot, Number(l.cout_revient_unitaire), tot - coutL, i === 0 ? Number(v.frais_port || 0) : 0]);
+    });
+  });
+  telecharger(`ventes-${y}.csv`, rows);
+}
+function exportAchatsCsv() {
+  const y = $('c_year').value;
+  const rows = [['Date','Référence','Article','Type','Fournisseur','Quantité','Prix total','Prix unitaire']];
+  achats.filter(a => a.date.startsWith(y)).forEach(a => {
+    const art = articles.find(x => x.id === a.article_id);
+    const f = fournisseursCache[a.fournisseur_id] || '';
+    const q = Number(a.quantite);
+    rows.push([a.date, a.reference || '', art ? art.nom : '', art ? art.type : '', f, q, Number(a.prix_total), q ? Number(a.prix_total) / q : 0]);
+  });
+  telecharger(`achats-${y}.csv`, rows);
 }
 
 function showPage(p) {
