@@ -706,8 +706,16 @@ function estimer(nLettres) {
   if (pts.length >= 2 && distincts >= 2) {
     return { g: regression(pts, 'g', nLettres), h: regression(pts, 'h', nLettres), c: regression(pts, 'c', nLettres), base: pts.length, methode: 'régression' };
   }
-  if (pts.length === 1) {
-    return { g: nLettres * pts[0].g / pts[0].x, h: nLettres * pts[0].h / pts[0].x, c: pts[0].c, base: 1, methode: 'proportion' };
+  if (pts.length >= 1) {
+    // Pas assez de longueurs différentes pour une régression : moyenne par lettre de tes prénoms réels
+    const parLettre = k => pts.reduce((s, q) => s + q[k] / q.x, 0) / pts.length;
+    return {
+      g: nLettres * parLettre('g'),
+      h: nLettres * parLettre('h'),
+      c: pts.reduce((s, q) => s + q.c, 0) / pts.length,
+      base: pts.length,
+      methode: pts.length === 1 ? 'proportion' : 'moyenne par lettre'
+    };
   }
   return { g: nLettres * 41, h: nLettres * 1.6, c: 0, base: 0, methode: 'valeurs par défaut' };
 }
