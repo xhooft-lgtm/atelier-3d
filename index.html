@@ -168,8 +168,9 @@ function achatsOf(articleId) {
 
 function renderArticleSelects() {
   const opts = articles.map(a => `<option value="${a.id}">${esc(a.nom)}${a.couleur ? ' (' + esc(a.couleur) + ')' : ''}</option>`).join('');
-  document.getElementById('p_article').innerHTML = opts;
-  document.getElementById('c_article').innerHTML = opts;
+  const empty = '<option value="">Crée d\'abord un article</option>';
+  document.getElementById('p_article').innerHTML = opts || empty;
+  document.getElementById('c_article').innerHTML = opts || empty;
   updateUnitPrice();
 }
 
@@ -230,7 +231,9 @@ async function addAchat() {
   const articleId = document.getElementById('p_article').value;
   const qte = parseFloat(document.getElementById('p_qte').value);
   const prix = parseFloat(document.getElementById('p_prix').value);
-  if (!articleId || !(qte > 0) || !(prix >= 0)) return alert('Renseigne l\'article, la quantité et le prix.');
+  if (!articleId) return alert('Crée d\'abord un article dans la section ci-dessus.');
+  if (!(qte > 0)) return alert('Renseigne la quantité reçue (supérieure à 0).');
+  if (!(prix > 0)) return alert('Renseigne le prix total payé. Il doit être supérieur à 0 €.');
   const fourn = document.getElementById('p_fourn').value.trim();
   let fournisseurId = null;
   if (fourn) {
