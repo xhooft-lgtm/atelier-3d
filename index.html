@@ -112,12 +112,12 @@
   <p><button class="sec" onclick="addCorrection()">Appliquer la correction</button></p>
   <h3>Filaments</h3>
   <div class="scroll"><table>
-    <thead><tr><th>Article</th><th>Matériau</th><th>Couleur</th><th>Fournisseur</th><th class="num">Stock</th><th class="num">Valeur achetée</th><th class="num">Prix moyen</th></tr></thead>
+    <thead><tr><th>Article</th><th>Matériau</th><th>Couleur</th><th>Fournisseur</th><th class="num">Stock</th><th class="num">Valeur achetée</th><th class="num">Prix moyen</th><th></th></tr></thead>
     <tbody id="stockFilaments"></tbody>
   </table></div>
   <h3>Composants</h3>
   <div class="scroll"><table>
-    <thead><tr><th>Article</th><th>Fournisseur</th><th>Note</th><th class="num">Stock</th><th class="num">Valeur achetée</th><th class="num">Prix moyen</th></tr></thead>
+    <thead><tr><th>Article</th><th>Fournisseur</th><th>Note</th><th class="num">Stock</th><th class="num">Valeur achetée</th><th class="num">Prix moyen</th><th></th></tr></thead>
     <tbody id="stockComposants"></tbody>
   </table></div>
 </section>
@@ -314,6 +314,21 @@ function renderSelects() {
   updateUnitPrice();
   prefillPrice();
 }
+async function delArticle(id) {
+  const a = articles.find(x => x.id === id);
+  if (!a) return;
+  if (nomenclature.some(n => n.article_id === id)) {
+    return alert('Cet article fait partie d\'une recette. Retire-le d\'abord de la recette (page Produits > Composition).');
+  }
+  if (!confirm(`Supprimer « ${a.nom} » ainsi que tout son historique d'achats et de stock ? Cette action est définitive.`)) return;
+  const m = await sb.from('mouvements').delete().eq('article_id', id);
+  if (m.error) return alert('Erreur mouvements : ' + m.error.message);
+  const ac = await sb.from('achats').delete().eq('article_id', id);
+  if (ac.error) return alert('Erreur achats : ' + ac.error.message);
+  const { error } = await sb.from('articles').delete().eq('id', id);
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
+}
 function ligneStock(a) {
   const st = stockMvt(a.id);
   const lot = achats.filter(x => x.article_id === a.id);
@@ -326,10 +341,10 @@ function ligneStock(a) {
   const fourn = achats.filter(x => x.article_id === a.id).map(x => x.fournisseur_id);
   const fournNom = fourn.length ? (fournisseursCache[fourn[fourn.length - 1]] || '') : '';
   if (a.type === 'filament') {
-    return `<tr><td>${esc(a.nom)}</td><td>${esc(a.materiau || '')}</td><td>${esc(a.couleur || '')}</td><td>${esc(fournNom)}</td>${stockTxt}</tr>`;
+    return `<tr><td>${esc(a.nom)}</td><td>${esc(a.materiau || '')}</td><td>${esc(a.couleur || '')}</td><td>${esc(fournNom)}</td>${stockTxt}<td><button class="danger" onclick="delArticle(${a.id})">Supprimer</button></td></tr>`;
   }
   const note = achats.filter(x => x.article_id === a.id).map(x => x.note).filter(Boolean).pop() || '';
-  return `<tr><td>${esc(a.nom)}</td><td>${esc(fournNom)}</td><td class="muted">${esc(note)}</td>${stockTxt}</tr>`;
+  return `<tr><td>${esc(a.nom)}</td><td>${esc(fournNom)}</td><td class="muted">${esc(note)}</td>${stockTxt}<td><button class="danger" onclick="delArticle(${a.id})">Supprimer</button></td></tr>`;
 }
 let fournisseursCache = {};
 async function loadFournisseurs() {
