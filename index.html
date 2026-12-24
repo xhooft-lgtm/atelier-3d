@@ -798,6 +798,7 @@ function renderCompta() {
     <div class="kpi">Frais de port encaissés<b>${eur(port)}</b></div>
     <div class="kpi">Coût de revient vendu<b>${eur(cout)}</b></div>
     <div class="kpi">Coût de revient sans main-d'œuvre<b>${eur(coutSansMain)}</b></div>
+    <div class="kpi">Marge hors main-d'œuvre<b>${eur(ca - coutSansMain)}</b></div>
     <div class="kpi">Marge brute<b>${eur(ca - cout)}</b></div>
     <div class="kpi">Achats de l'année<b>${eur(depenses)}</b></div>
     <div class="kpi">Valeur du stock (aujourd'hui)<b>${eur(stock)}</b></div>
