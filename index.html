@@ -102,9 +102,15 @@
     <label>Variation (g ou pièces)<input type="number" id="c_qte" step="1"></label>
   </div>
   <p><button class="sec" onclick="addCorrection()">Appliquer la correction</button></p>
+  <h3>Filaments</h3>
   <div class="scroll"><table>
-    <thead><tr><th>Article</th><th>Type</th><th>Matériau / couleur</th><th class="num">Stock</th><th class="num">Valeur achetée</th><th class="num">Prix moyen</th></tr></thead>
-    <tbody id="stockRows"></tbody>
+    <thead><tr><th>Article</th><th>Matériau</th><th>Couleur</th><th class="num">Stock</th><th class="num">Valeur achetée</th><th class="num">Prix moyen</th></tr></thead>
+    <tbody id="stockFilaments"></tbody>
+  </table></div>
+  <h3>Composants</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Article</th><th>Fournisseur</th><th>Note</th><th class="num">Stock</th><th class="num">Valeur achetée</th><th class="num">Prix moyen</th></tr></thead>
+    <tbody id="stockComposants"></tbody>
   </table></div>
 </section>
 
@@ -224,6 +230,7 @@ async function loadAll() {
   (pa.data || []).forEach(p => params[p.cle] = Number(p.valeur));
   articles = a.data; achats = b.data; produits = pr.data; nomenclature = n.data; ventes = v.data; lignes = lv.data;
   mouvements = m.data;
+  await loadFournisseurs();
   renderParams(); renderSelects(); renderStock(); renderProduits(); renderVentes();
   setStatus('');
 }
@@ -267,19 +274,34 @@ function renderSelects() {
   updateUnitPrice();
   prefillPrice();
 }
+function ligneStock(a) {
+  const st = stockMvt(a.id);
+  const lot = achats.filter(x => x.article_id === a.id);
+  const val = lot.reduce((s, x) => s + Number(x.prix_total), 0);
+  const pm = prixMoyen(a.id);
+  const unite = a.unite === 'g' ? 'g' : 'pcs';
+  const low = st <= Number(a.seuil_alerte || 0);
+  const prixTxt = a.unite === 'g' ? eur(pm * 1000) + ' / kg' : eur(pm) + ' / pièce';
+  const stockTxt = `<td class="num ${low ? 'low' : ''}">${Math.round(st)} ${unite}</td><td class="num">${eur(val)}</td><td class="num">${prixTxt}</td>`;
+  if (a.type === 'filament') {
+    return `<tr><td>${esc(a.nom)}</td><td>${esc(a.materiau || '')}</td><td>${esc(a.couleur || '')}</td>${stockTxt}</tr>`;
+  }
+  const fourn = achats.filter(x => x.article_id === a.id).map(x => x.fournisseur_id);
+  const fournNom = fourn.length ? (fournisseursCache[fourn[fourn.length - 1]] || '') : '';
+  const note = achats.filter(x => x.article_id === a.id).map(x => x.note).filter(Boolean).pop() || '';
+  return `<tr><td>${esc(a.nom)}</td><td>${esc(fournNom)}</td><td class="muted">${esc(note)}</td>${stockTxt}</tr>`;
+}
+let fournisseursCache = {};
+async function loadFournisseurs() {
+  const { data } = await sb.from('fournisseurs').select('id, nom');
+  fournisseursCache = {};
+  (data || []).forEach(f => fournisseursCache[f.id] = f.nom);
+}
 function renderStock() {
-  if (!articles.length) { $('stockRows').innerHTML = '<tr><td colspan="6" class="muted">Aucun article.</td></tr>'; return; }
-  $('stockRows').innerHTML = articles.map(a => {
-    const st = stockMvt(a.id);
-    const lot = achats.filter(x => x.article_id === a.id);
-    const val = lot.reduce((s, x) => s + Number(x.prix_total), 0);
-    const pm = prixMoyen(a.id);
-    const unite = a.unite === 'g' ? 'g' : 'pcs';
-    const low = st <= Number(a.seuil_alerte || 0);
-    return `<tr><td>${esc(a.nom)}</td><td>${esc(a.type)}</td><td>${esc(a.materiau || '')} ${esc(a.couleur || '')}</td>
-      <td class="num ${low ? 'low' : ''}">${Math.round(st)} ${unite}</td><td class="num">${eur(val)}</td>
-      <td class="num">${a.unite === 'g' ? eur(pm * 1000) + ' / kg' : eur(pm) + ' / pièce'}</td></tr>`;
-  }).join('');
+  const fil = articles.filter(a => a.type === 'filament');
+  const comp = articles.filter(a => a.type === 'composant');
+  $('stockFilaments').innerHTML = fil.map(ligneStock).join('') || '<tr><td colspan="6" class="muted">Aucun filament.</td></tr>';
+  $('stockComposants').innerHTML = comp.map(ligneStock).join('') || '<tr><td colspan="6" class="muted">Aucun composant.</td></tr>';
 }
 function updateUnitPrice() {
   const q = num('p_qte'), p = num('p_prix');
