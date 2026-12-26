@@ -204,8 +204,9 @@
     <label>Composants (LED, adaptateur… €) : vide = estimation<input type="number" step="0.01" id="d_comp" placeholder="estimé" oninput="renderDevis()"></label>
     <label>Main-d'œuvre (min)<input type="number" id="d_min" value="15" oninput="renderDevis()"></label>
   </div>
+  <div class="grid"><label>Importer un fichier Bambu (.gcode.3mf) : rien n'est enregistré<input type="file" accept=".3mf" onchange="importFichier(event)"></label></div>
+  <div id="d_lignes"></div>
   <div class="box" id="d_result"></div>
-  <p><button onclick="saveDevis()">Enregistrer comme produit</button></p>
   <p class="muted">L'estimation se base sur les prénoms enregistrés avec leur nombre de lettres. Les composants fixes ne sont pas enregistrés dans la recette.</p>
 </section>
 
@@ -229,6 +230,7 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
 const SUPABASE_URL = 'https://pynoycmklhppwyxndrwj.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_hK9i1pamiA3haMWz0H85Cw_KZgAkWXq';
@@ -766,6 +768,108 @@ async function saveDevis() {
   lastDevis = null;
   await loadAll();
   showPage('produits');
+}
+
+/* ---------- Devis : import d'un fichier Bambu (rien n'est enregistré) ---------- */
+let importFile = null;
+function importFichier(e) {
+  const f = e.target.files[0];
+  if (!f) { importFile = null; renderDevis(); return; }
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      const zip = await JSZip.loadAsync(reader.result);
+      const entree = zip.file('Metadata/slice_info.config');
+      if (!entree) throw new Error('Fichier sans informations de découpe.');
+      const xml = await entree.async('string');
+      const doc = new DOMParser().parseFromString(xml, 'text/xml');
+      let secondes = 0;
+      const cumul = {};
+      doc.querySelectorAll('plate').forEach(pl => {
+        const pred = pl.querySelector('metadata[key="prediction"]');
+        secondes += Number(pred ? pred.getAttribute('value') : 0) || 0;
+        pl.querySelectorAll('filament').forEach(fe => {
+          const cle = fe.getAttribute('id') + '|' + fe.getAttribute('color');
+          cumul[cle] = cumul[cle] || { color: fe.getAttribute('color'), type: fe.getAttribute('type'), grams: 0 };
+          cumul[cle].grams += Number(fe.getAttribute('used_g')) || 0;
+        });
+      });
+      const filaments = articles.filter(a => a.type === 'filament');
+      if (!filaments.length) throw new Error('Crée d\'abord un filament dans le stock.');
+      importFile = {
+        nom: f.name,
+        heures: secondes / 3600,
+        lignes: Object.values(cumul).map(l => ({ ...l, filamentId: filaments[0].id }))
+      };
+      renderDevis();
+    } catch (err) {
+      alert('Fichier non lu : ' + err.message);
+      importFile = null;
+      renderDevis();
+    }
+  };
+  reader.readAsArrayBuffer(f);
+}
+function setLigneFil(i, id) {
+  if (importFile && importFile.lignes[i]) importFile.lignes[i].filamentId = Number(id);
+  renderDevis();
+}
+function renderDevis() {
+  const selF = $('d_filament');
+  if (!selF.options.length) {
+    selF.innerHTML = articles.filter(a => a.type === 'filament')
+      .map(a => `<option value="${a.id}">${esc(a.nom)}${a.couleur ? ' (' + esc(a.couleur) + ')' : ''}</option>`).join('')
+      || '<option value="">Crée d\'abord un filament</option>';
+  }
+  const filaments = articles.filter(a => a.type === 'filament');
+  const nom = $('d_nom').value.trim();
+  const n = nom.replace(/[^A-Za-zÀ-ÿ]/g, '').length;
+  const est = estimer(n);
+  const saisi = $('d_comp').value.trim();
+  const comp = saisi !== '' ? parseFloat(saisi.replace(',', '.')) || 0 : est.c;
+  const minutes = num('d_min');
+
+  let heures, grammes = 0, matiere = 0, detail = '', titre = nom, source = '';
+  if (importFile) {
+    heures = importFile.heures;
+    titre = importFile.nom;
+    source = 'fichier de découpe';
+    const opts = id => filaments.map(a => `<option value="${a.id}" ${a.id === id ? 'selected' : ''}>${esc(a.nom)}${a.couleur ? ' (' + esc(a.couleur) + ')' : ''}</option>`).join('');
+    $('d_lignes').innerHTML = `<div class="scroll"><table>
+      <thead><tr><th>Couleur du fichier</th><th>Type</th><th class="num">Grammes</th><th>Filament du stock</th><th class="num">Coût</th></tr></thead>
+      <tbody>${importFile.lignes.map((l, i) => {
+        const f = filaments.find(a => a.id === l.filamentId);
+        const cout = l.grams * (1 + params.loss / 100) * (f ? prixMoyen(f.id) : 0);
+        matiere += cout; grammes += l.grams;
+        return `<tr><td><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${esc(l.color)};vertical-align:middle"></span> ${esc(l.color)}</td>
+          <td>${esc(l.type)}</td><td class="num">${l.grams.toFixed(1).replace('.', ',')} g</td>
+          <td><select onchange="setLigneFil(${i}, this.value)">${opts(l.filamentId)}</select></td>
+          <td class="num">${eur(cout)}</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+  } else {
+    $('d_lignes').innerHTML = '';
+    if (!n) { $('d_result').innerHTML = 'Saisis un prénom ou importe un fichier Bambu.'; return; }
+    heures = est.h;
+    grammes = est.g;
+    const fil = filaments.find(a => a.id === Number(selF.value));
+    matiere = fil ? est.g * (1 + params.loss / 100) * prixMoyen(fil.id) : 0;
+    source = 'estimation par lettres (' + est.methode + ')';
+  }
+
+  const elec = heures * params.watt / 1000 * params.kwh;
+  const amort = heures * params.printer / params.life;
+  const main = minutes / 60 * params.labour;
+  const direct = matiere + elec + amort + main + comp;
+  const echec = direct * params.fail / 100;
+  const revient = direct + echec;
+  const conseille = revient * params.coef;
+  const h = Math.floor(heures), m = Math.round((heures - h) * 60);
+  $('d_result').innerHTML = `
+    <b>${esc(titre)}</b> : ${Math.round(grammes)} g de filament · ${h} h ${String(m).padStart(2, '0')} d'impression
+    <br><span class="muted">Source : ${source}</span>
+    <p>Matière ${eur(matiere)} · Électricité ${eur(elec)} · Amortissement ${eur(amort)} · Main-d'œuvre ${eur(main)} · Composants ${eur(comp)}${saisi === '' ? ' (estimé)' : ' (saisi)'} · Échec ${eur(echec)}</p>
+    <p>Prix de revient : <b>${eur(revient)}</b> · Prix conseillé : <b class="good">${eur(conseille)}</b></p>`;
+  lastDevis = null;
 }
 
 /* ---------- Compta ---------- */
