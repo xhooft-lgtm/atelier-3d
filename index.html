@@ -63,7 +63,7 @@
   <button class="sec" onclick="showPage('produits')" data-btn="produits">Produits</button>
   <button class="sec" onclick="showPage('ventes')" data-btn="ventes">Ventes</button>
   <button class="sec" onclick="showPage('devis')" data-btn="devis">Devis</button>
-  <button class="sec" onclick="showPage('compta')" data-btn="compta">Compta</button>
+  <button class="sec" onclick="showPage('compta')" data-btn="compta">Trésorerie</button>
   <button class="sec" onclick="showPage('reglages')" data-btn="reglages">Réglages</button>
 </nav>
 <div id="appBox" class="hidden" style="display:grid; gap:14px;">
@@ -211,13 +211,30 @@
 </section>
 
 <section data-page="compta">
-  <h2>Comptabilité</h2>
+  <h2>Trésorerie</h2>
   <div class="grid"><label>Année<select id="c_year" onchange="renderCompta()"></select></label></div>
   <div class="kpis" id="c_kpis" style="margin-top:12px"></div>
+  <h3>Ajouter une charge (frais hors matière)</h3>
+  <div class="grid">
+    <label>Date<input type="date" id="ch_date"></label>
+    <label>Libellé<input id="ch_lib" placeholder="ex. Frais Lydia, carton"></label>
+    <label>Catégorie<select id="ch_cat"><option>Plateforme de paiement</option><option>Emballage</option><option>Transport</option><option>Abonnement logiciel</option><option>Autre</option></select></label>
+    <label>Montant (€)<input type="number" step="0.01" id="ch_montant" min="0"></label>
+  </div>
+  <p><button onclick="addCharge()">Enregistrer la charge</button></p>
+  <div class="scroll"><table>
+    <thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th class="num">Montant</th><th></th></tr></thead>
+    <tbody id="c_charges"></tbody>
+  </table></div>
   <h3>Par moyen de paiement</h3>
   <div class="scroll"><table>
     <thead><tr><th>Moyen</th><th class="num">Ventes</th><th class="num">Montant</th></tr></thead>
     <tbody id="c_paiement"></tbody>
+  </table></div>
+  <h3>Journal des mouvements</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Date</th><th>Type</th><th>Libellé</th><th class="num">Montant</th></tr></thead>
+    <tbody id="c_journal"></tbody>
   </table></div>
   <h3>Exports (CSV, s'ouvre dans Excel ou LibreOffice)</h3>
   <div class="actions">
@@ -302,6 +319,9 @@ async function loadAll() {
   articles = a.data; achats = b.data; produits = pr.data; nomenclature = n.data; ventes = v.data; lignes = lv.data;
   mouvements = m.data;
   await loadFournisseurs();
+  const ch = await sb.from('charges').select('*');
+  if (ch.error) { setStatus('Erreur charges : ' + ch.error.message); return; }
+  charges = ch.data || [];
   renderParams(); renderSelects(); renderStock(); renderProduits(); renderVentes(); renderCompta(); renderDevis();
   setStatus('');
 }
@@ -872,6 +892,48 @@ function renderDevis() {
   lastDevis = null;
 }
 
+/* ---------- Trésorerie : charges et journal ---------- */
+let charges = [];
+async function addCharge() {
+  const libelle = $('ch_lib').value.trim();
+  const montant = num('ch_montant');
+  if (!libelle) return alert('Donne un libellé à la charge.');
+  if (!(montant >= 0) || $('ch_montant').value === '') return alert('Renseigne le montant.');
+  const { error } = await sb.from('charges').insert({
+    date: $('ch_date').value || undefined, libelle, categorie: $('ch_cat').value, montant
+  });
+  if (error) return alert('Erreur : ' + error.message);
+  $('ch_lib').value = ''; $('ch_montant').value = '';
+  await loadAll();
+}
+async function delCharge(id) {
+  if (!confirm('Supprimer cette charge ?')) return;
+  const { error } = await sb.from('charges').delete().eq('id', id);
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
+}
+function renderTresorerie(y) {
+  const cs = charges.filter(c => c.date.startsWith(y)).sort((a, b) => b.date.localeCompare(a.date));
+  $('c_charges').innerHTML = cs.map(c => `<tr><td>${c.date}</td><td>${esc(c.libelle)}</td><td>${esc(c.categorie || '')}</td>
+    <td class="num">${eur(c.montant)}</td><td><button class="danger" onclick="delCharge(${c.id})">Supprimer</button></td></tr>`).join('')
+    || '<tr><td colspan="5" class="muted">Aucune charge pour cette année.</td></tr>';
+  const j = [];
+  ventes.filter(v => v.date.startsWith(y) && v.statut_paiement !== 'annulé').forEach(v => {
+    const ls = lignes.filter(l => l.vente_id === v.id);
+    const t = ls.reduce((s, l) => s + Number(l.prix_unitaire) * l.quantite, 0) + Number(v.frais_port || 0);
+    j.push({ date: v.date, type: 'Recette', libelle: (v.client || 'Vente') + (v.reference ? ' · ' + v.reference : ''), montant: t });
+  });
+  achats.filter(a => a.date.startsWith(y)).forEach(a => {
+    const art = articles.find(x => x.id === a.article_id);
+    j.push({ date: a.date, type: 'Achat', libelle: art ? art.nom : 'Achat', montant: -Number(a.prix_total) });
+  });
+  cs.forEach(c => j.push({ date: c.date, type: 'Charge', libelle: c.libelle, montant: -Number(c.montant) }));
+  j.sort((a, b) => b.date.localeCompare(a.date));
+  $('c_journal').innerHTML = j.map(x => `<tr><td>${x.date}</td><td>${x.type}</td><td>${esc(x.libelle)}</td>
+    <td class="num ${x.montant >= 0 ? 'good' : 'low'}">${eur(x.montant)}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="muted">Aucun mouvement pour cette année.</td></tr>';
+}
+
 /* ---------- Compta ---------- */
 function renderCompta() {
   const sel = $('c_year');
@@ -896,6 +958,7 @@ function renderCompta() {
     pay[k].n++; pay[k].m += t;
   });
   const depenses = achats.filter(a => a.date.startsWith(y)).reduce((s, a) => s + Number(a.prix_total), 0);
+  const chargesAnnee = charges.filter(c => c.date.startsWith(y)).reduce((s, c) => s + Number(c.montant), 0);
   const stock = articles.reduce((s, a) => s + stockMvt(a.id) * prixMoyen(a.id), 0);
   $('c_kpis').innerHTML = `
     <div class="kpi">Chiffre d'affaires<b>${eur(ca)}</b></div>
@@ -903,6 +966,8 @@ function renderCompta() {
     <div class="kpi">Coût de revient vendu<b>${eur(cout)}</b></div>
     <div class="kpi">Coût de revient sans main-d'œuvre<b>${eur(coutSansMain)}</b></div>
     <div class="kpi">Marge hors main-d'œuvre<b>${eur(ca - coutSansMain)}</b></div>
+    <div class="kpi">Charges (frais hors matière)<b>${eur(chargesAnnee)}</b></div>
+    <div class="kpi">Marge nette (après charges)<b>${eur(ca - cout - chargesAnnee)}</b></div>
     <div class="kpi">Marge brute<b>${eur(ca - cout)}</b></div>
     <div class="kpi">Achats de l'année<b>${eur(depenses)}</b></div>
     <div class="kpi">Valeur du stock (aujourd'hui)<b>${eur(stock)}</b></div>
@@ -910,6 +975,7 @@ function renderCompta() {
   $('c_paiement').innerHTML = Object.entries(pay).map(([k, v]) =>
     `<tr><td>${esc(k)}</td><td class="num">${v.n}</td><td class="num">${eur(v.m)}</td></tr>`).join('')
     || '<tr><td colspan="3" class="muted">Aucune vente pour cette année.</td></tr>';
+  renderTresorerie(y);
 }
 function csvCell(c) {
   if (typeof c === 'number') return c.toFixed(2).replace('.', ',');
