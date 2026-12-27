@@ -61,6 +61,7 @@
 <nav id="menu" class="hidden" style="display:flex; gap:8px; flex-wrap:wrap;">
   <button onclick="showPage('stock')" data-btn="stock">Stock</button>
   <button class="sec" onclick="showPage('produits')" data-btn="produits">Produits</button>
+  <button class="sec" onclick="showPage('commandes')" data-btn="commandes">Commandes</button>
   <button class="sec" onclick="showPage('ventes')" data-btn="ventes">Ventes</button>
   <button class="sec" onclick="showPage('devis')" data-btn="devis">Devis</button>
   <button class="sec" onclick="showPage('compta')" data-btn="compta">Trésorerie</button>
@@ -156,6 +157,33 @@
   </table></div>
   <div class="box" id="produitDetail"></div>
   <div class="box hidden" id="compoDetail"></div>
+</section>
+
+<section data-page="commandes">
+  <h2>Nouvelle commande</h2>
+  <div class="grid">
+    <label>Client<input id="cm_client" placeholder="prénom ou surnom"></label>
+    <label>Date<input type="date" id="cm_date"></label>
+    <label>Frais de port (€)<input type="number" step="0.01" id="cm_port" value="0"></label>
+    <label>Note<input id="cm_note"></label>
+  </div>
+  <h3>Pièces</h3>
+  <div class="grid">
+    <label>Produit<select id="cm_produit" onchange="prefillCmd()"></select></label>
+    <label>Quantité<input type="number" id="cm_qte" value="1" min="1"></label>
+    <label>Prix unitaire (€)<input type="number" step="0.01" id="cm_prix"></label>
+  </div>
+  <p><button class="sec" onclick="addLigneCmd()">Ajouter la pièce</button></p>
+  <div class="scroll"><table>
+    <thead><tr><th>Produit</th><th class="num">Qté</th><th class="num">Prix unitaire</th><th></th></tr></thead>
+    <tbody id="cm_lignes"></tbody>
+  </table></div>
+  <p><button onclick="saveCommande()">Créer la commande</button></p>
+  <h3>Commandes</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Date</th><th>Client</th><th>Pièces</th><th class="num">Total</th><th>Statut</th><th></th></tr></thead>
+    <tbody id="cmd_rows"></tbody>
+  </table></div>
 </section>
 
 <section data-page="ventes">
@@ -322,6 +350,11 @@ async function loadAll() {
   const ch = await sb.from('charges').select('*');
   if (ch.error) { setStatus('Erreur charges : ' + ch.error.message); return; }
   charges = ch.data || [];
+  const cm = await sb.from('commandes').select('*').order('date', { ascending: false });
+  const lc = await sb.from('lignes_commande').select('*');
+  if (cm.error || lc.error) { setStatus('Erreur commandes : ' + (cm.error || lc.error).message); return; }
+  commandes = cm.data || []; lignesCmd = lc.data || [];
+  renderCommandes();
   renderParams(); renderSelects(); renderStock(); renderProduits(); renderVentes(); renderCompta(); renderDevis();
   setStatus('');
 }
@@ -890,6 +923,105 @@ function renderDevis() {
     <p>Matière ${eur(matiere)} · Électricité ${eur(elec)} · Amortissement ${eur(amort)} · Main-d'œuvre ${eur(main)} · Composants ${eur(comp)}${saisi === '' ? ' (estimé)' : ' (saisi)'} · Échec ${eur(echec)}</p>
     <p>Prix de revient : <b>${eur(revient)}</b> · Prix conseillé : <b class="good">${eur(conseille)}</b></p>`;
   lastDevis = null;
+}
+
+/* ---------- Commandes ---------- */
+let commandes = [], lignesCmd = [], cmdLignes = [];
+const STATUTS_CMD = ['à faire', 'en fabrication', 'prête', 'livrée', 'annulée'];
+function prefillCmd() {
+  const p = produits.find(x => x.id === Number($('cm_produit').value));
+  if (p) $('cm_prix').value = coutProduit(p).conseille.toFixed(2);
+}
+function addLigneCmd() {
+  const id = Number($('cm_produit').value);
+  const p = produits.find(x => x.id === id);
+  const qte = parseInt($('cm_qte').value) || 1;
+  const prix = num('cm_prix');
+  if (!p) return alert('Ajoute d\'abord un produit.');
+  if (!(prix >= 0) || $('cm_prix').value === '') return alert('Renseigne le prix unitaire.');
+  cmdLignes.push({ produit_id: id, nom: p.nom, qte, prix });
+  $('cm_qte').value = 1; $('cm_prix').value = '';
+  renderCmdLignes();
+}
+function delCmdLigne(i) { cmdLignes.splice(i, 1); renderCmdLignes(); }
+function renderCmdLignes() {
+  $('cm_lignes').innerHTML = cmdLignes.map((l, i) => `<tr><td>${esc(l.nom)}</td><td class="num">${l.qte}</td>
+    <td class="num">${eur(l.prix)}</td><td><button class="danger" onclick="delCmdLigne(${i})">Retirer</button></td></tr>`).join('')
+    || '<tr><td colspan="4" class="muted">Aucune pièce pour l\'instant.</td></tr>';
+}
+async function saveCommande() {
+  if (!cmdLignes.length) return alert('Ajoute au moins une pièce.');
+  const c = await sb.from('commandes').insert({
+    date: $('cm_date').value || undefined,
+    client: $('cm_client').value.trim() || null,
+    frais_port: num('cm_port'),
+    note: $('cm_note').value.trim() || null
+  }).select('id').single();
+  if (c.error) return alert('Erreur commande : ' + c.error.message);
+  const r = await sb.from('lignes_commande').insert(cmdLignes.map(l => ({
+    commande_id: c.data.id, produit_id: l.produit_id, quantite: l.qte, prix_unitaire: l.prix
+  })));
+  if (r.error) return alert('Erreur pièces : ' + r.error.message);
+  cmdLignes = [];
+  $('cm_client').value = ''; $('cm_note').value = ''; $('cm_port').value = 0;
+  renderCmdLignes();
+  await loadAll();
+}
+async function setStatutCmd(id, statut) {
+  const { error } = await sb.from('commandes').update({ statut }).eq('id', id);
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
+}
+async function delCommande(id) {
+  if (!confirm('Supprimer cette commande ? Une vente déjà créée reste dans l\'historique.')) return;
+  const { error } = await sb.from('commandes').delete().eq('id', id);
+  if (error) return alert('Erreur : ' + error.message);
+  await loadAll();
+}
+// Crée une vente à partir de la commande : le coût de revient est figé à ce moment
+async function venteDepuisCommande(id) {
+  const c = commandes.find(x => x.id === id);
+  if (!c) return;
+  if (c.vente_id) return alert('Cette commande a déjà une vente.');
+  const ls = lignesCmd.filter(l => l.commande_id === id);
+  if (!ls.length) return alert('Cette commande n\'a aucune pièce.');
+  const v = await sb.from('ventes').insert({
+    client: c.client, statut_paiement: 'en attente', frais_port: Number(c.frais_port) || 0,
+    reference: 'CMD-' + c.id, note: c.note
+  }).select('id').single();
+  if (v.error) return alert('Erreur vente : ' + v.error.message);
+  const rows = ls.map(l => {
+    const p = produits.find(x => x.id === l.produit_id);
+    const co = p ? coutProduit(p) : { revient: 0, main: 0 };
+    return { vente_id: v.data.id, produit_id: l.produit_id, quantite: l.quantite,
+      prix_unitaire: Number(l.prix_unitaire), cout_revient_unitaire: co.revient, cout_main_unitaire: co.main };
+  });
+  const lv = await sb.from('lignes_vente').insert(rows);
+  if (lv.error) return alert('Erreur lignes : ' + lv.error.message);
+  const up = await sb.from('commandes').update({ vente_id: v.data.id }).eq('id', id);
+  if (up.error) return alert('Erreur : ' + up.error.message);
+  await loadAll();
+}
+function renderCommandes() {
+  $('cm_produit').innerHTML = produits.map(p => `<option value="${p.id}">${esc(p.nom)}</option>`).join('')
+    || '<option value="">Ajoute d\'abord un produit</option>';
+  if (!commandes.length) { $('cmd_rows').innerHTML = '<tr><td colspan="6" class="muted">Aucune commande.</td></tr>'; return; }
+  $('cmd_rows').innerHTML = commandes.map(c => {
+    const ls = lignesCmd.filter(l => l.commande_id === c.id);
+    const total = ls.reduce((s, l) => s + Number(l.prix_unitaire) * l.quantite, 0) + Number(c.frais_port || 0);
+    const pieces = ls.map(l => {
+      const p = produits.find(x => x.id === l.produit_id);
+      return `${l.quantite} × ${esc(p ? p.nom : '(supprimé)')}`;
+    }).join(', ');
+    const statut = `<select onchange="setStatutCmd(${c.id}, this.value)">${STATUTS_CMD.map(s =>
+      `<option ${s === c.statut ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
+    const action = c.vente_id
+      ? '<span class="good">Vente créée</span>'
+      : `<button onclick="venteDepuisCommande(${c.id})">Créer la vente</button>`;
+    return `<tr><td>${c.date}</td><td>${esc(c.client || '')}</td><td>${pieces}</td>
+      <td class="num">${eur(total)}</td><td>${statut}</td>
+      <td class="row-actions">${action} <button class="danger" onclick="delCommande(${c.id})">Supprimer</button></td></tr>`;
+  }).join('');
 }
 
 /* ---------- Trésorerie : charges et journal ---------- */
